@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Poster from './Poster';
+import MoodTag from './MoodTag';
 import {
   IMAGE,
   formatDate,
@@ -9,8 +10,20 @@ import {
   getYear,
   scoreTone,
 } from '../lib/media';
+import FavoriteButton from './FavoriteButton';
+import WatchButton from './WatchButton';
 
-export default function DetailPanel({ item, onClose }) {
+export default function DetailPanel({
+  item,
+  onClose,
+  watchEntry,
+  onToggleWatched,
+  historyBusy,
+  favoriteEntry,
+  onToggleFavorite,
+  favoritesBusy,
+  moodMatch,
+}) {
   const closeRef = useRef(null);
   const [failedSrc, setFailedSrc] = useState('');
   const title = getTitle(item);
@@ -80,10 +93,29 @@ export default function DetailPanel({ item, onClose }) {
               )}
               {dateLabel && <span>{dateLabel}</span>}
             </div>
+            <MoodTag mood={moodMatch} />
           </div>
           <p className="drawer-overview">
             {item.overview?.trim() || 'Özet bilgisi bulunmuyor.'}
           </p>
+          {onToggleWatched && (
+            <div className="drawer-actions">
+              <WatchButton
+                watched={Boolean(watchEntry)}
+                disabled={historyBusy}
+                onClick={() => onToggleWatched(item)}
+              />
+            </div>
+          )}
+          {onToggleFavorite && (
+            <div className="drawer-actions">
+              <FavoriteButton
+                favorite={Boolean(favoriteEntry)}
+                disabled={favoritesBusy}
+                onClick={() => onToggleFavorite(item)}
+              />
+            </div>
+          )}
         </div>
       </aside>
     </div>

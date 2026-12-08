@@ -28,21 +28,33 @@ async function request(url, fallbackMessage) {
   return data ?? {};
 }
 
-export async function fetchTrending() {
+export async function fetchCatalogPage(page = 1) {
   const data = await request(
-    `${API_BASE_URL}/trending`,
-    'Trend listesi alınırken bir hata oluştu.'
+    `${API_BASE_URL}/catalog?page=${encodeURIComponent(page)}`,
+    'Katalog yüklenirken bir hata oluştu.'
   );
-  return { items: normalizeList(data.items) };
+  return {
+    items: normalizeList(data.items),
+    page: Number(data.page) || page,
+    totalPages: Number(data.totalPages) || 1,
+    hasMore: Boolean(data.hasMore),
+    source: data.source || 'tmdb',
+  };
 }
 
-export async function searchMedia(query) {
+export async function searchMedia(query, page = 1) {
   const trimmed = query.trim();
-  if (!trimmed) return { results: [] };
+  if (!trimmed) return { results: [], page: 1, totalPages: 1, hasMore: false };
 
   const data = await request(
-    `${API_BASE_URL}/search?q=${encodeURIComponent(trimmed)}`,
+    `${API_BASE_URL}/search?q=${encodeURIComponent(trimmed)}&page=${encodeURIComponent(page)}`,
     'Arama sırasında bir hata oluştu.'
   );
-  return { results: normalizeList(data.results) };
+  return {
+    results: normalizeList(data.results),
+    page: Number(data.page) || page,
+    totalPages: Number(data.totalPages) || 1,
+    hasMore: Boolean(data.hasMore),
+    source: data.source || 'tmdb',
+  };
 }

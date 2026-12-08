@@ -9,8 +9,20 @@ import {
   getYear,
   scoreTone,
 } from '../lib/media';
+import FavoriteButton from './FavoriteButton';
+import WatchButton from './WatchButton';
 
-export default function Hero({ item, onOpen }) {
+export default function Hero({
+  item,
+  onOpen,
+  watchEntry,
+  onToggleWatched,
+  historyBusy,
+  favoriteEntry,
+  onToggleFavorite,
+  favoritesBusy,
+  matchNote,
+}) {
   const [failedSrc, setFailedSrc] = useState('');
   const title = getTitle(item);
   const year = getYear(item);
@@ -48,10 +60,25 @@ export default function Hero({ item, onOpen }) {
           <p className="hero-overview">
             {item.overview?.trim() || 'Bu başlık için henüz bir özet yok.'}
           </p>
+          {matchNote && <span className="match-note">{matchNote}</span>}
           <div className="hero-actions">
             <button type="button" className="btn btn-gold" onClick={() => onOpen(item)}>
               İncele
             </button>
+            {onToggleWatched && (
+              <WatchButton
+                watched={Boolean(watchEntry)}
+                disabled={historyBusy}
+                onClick={() => onToggleWatched(item)}
+              />
+            )}
+            {onToggleFavorite && (
+              <FavoriteButton
+                favorite={Boolean(favoriteEntry)}
+                disabled={favoritesBusy}
+                onClick={() => onToggleFavorite(item)}
+              />
+            )}
           </div>
         </div>
       </div>
