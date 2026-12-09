@@ -30,6 +30,7 @@ function getStoredToken() {
     return '';
   }
 }
+
 export default function DetailPanel({
   item,
   onClose,
@@ -43,7 +44,7 @@ export default function DetailPanel({
   onToggleWatchlist,
   watchlistBusy,
   moodMatch,
-}){
+}) {
   const closeRef = useRef(null);
   const [failedSrc, setFailedSrc] = useState('');
   const [averageScore, setAverageScore] = useState(null);
@@ -56,6 +57,8 @@ export default function DetailPanel({
   const [commentBusy, setCommentBusy] = useState(false);
   const [commentError, setCommentError] = useState('');
   const [engagementLoading, setEngagementLoading] = useState(false);
+  const [providers, setProviders] = useState([]);
+  const [providersLoading, setProvidersLoading] = useState(false);
 
   const title = getTitle(item);
   const rating = getRating(item);
@@ -63,6 +66,7 @@ export default function DetailPanel({
   const dateLabel = formatDate(item.release_date || item.first_air_date);
   const backdrop = item.backdrop_path ? `${IMAGE.backdrop}${item.backdrop_path}` : '';
   const showBackdrop = backdrop && failedSrc !== backdrop;
+  const mediaType = item?.media_type === 'tv' ? 'tv' : 'movie';
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -79,7 +83,7 @@ export default function DetailPanel({
   }, [onClose]);
 
   useEffect(() => {
-    if (!item?.id) return;
+    if (!item?.id) return undefined;
     let active = true;
     const token = getStoredToken();
 
@@ -114,6 +118,41 @@ export default function DetailPanel({
       active = false;
     };
   }, [item?.id]);
+
+  useEffect(() => {
+    if (!item?.id) return undefined;
+
+    const apiKey =
+      import.meta.env.VITE_TMDB_API_KEY ||
+      'e29508346cc4ae5cbda3483643900f1f';
+
+    let active = true;
+    setProvidersLoading(true);
+
+    fetch(`https://api.themoviedb.org/3/${mediaType}/${item.id}/watch/providers?api_key=${apiKey}`)
+      .then((res) =>
+        res.ok ? res.json() : Promise.reject(new Error('Platform bilgisi alınamadı'))
+      )
+      .then((data) => {
+        if (!active) return;
+        const tr = data?.results?.TR;
+        const list = tr?.flatrate || tr?.ads || tr?.rent || tr?.buy || [];
+        const unique = Array.from(
+          new Map(list.map((p) => [p.provider_id, p])).values()
+        );
+        setProviders(unique);
+      })
+      .catch(() => {
+        if (active) setProviders([]);
+      })
+      .finally(() => {
+        if (active) setProvidersLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [item?.id, mediaType]);
 
   async function handleSelectStar(stars) {
     const token = getStoredToken();
@@ -219,6 +258,48 @@ export default function DetailPanel({
           <p className="drawer-overview">
             {item.overview?.trim() || 'Özet bilgisi bulunmuyor.'}
           </p>
+
+          <div className="detail-providers">
+            <p className="kicker">Nerede İzlenir (TR)</p>
+            {providersLoading ? (
+              <span className="muted">Platformlar yükleniyor…</span>
+            ) : providers.length > 0 ? (
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  alignItems: 'center',
+                }}
+              >
+                {providers.map((provider) => (
+                  <div
+                    key={provider.provider_id}
+                    title={provider.provider_name}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    {provider.logo_path && (
+                      <img
+                        src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`}
+                        alt={provider.provider_name}
+                        width={32}
+                        height={32}
+                        style={{ borderRadius: '6px', objectFit: 'cover' }}
+                      />
+                    )}
+                    <span>{provider.provider_name}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <span className="muted">Türkiye yayın platformu bilgisi bulunamadı.</span>
+            )}
+          </div>
+
           {onToggleWatched && (
             <div className="drawer-actions">
               <WatchButton
