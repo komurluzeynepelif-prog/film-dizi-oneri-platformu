@@ -12,7 +12,24 @@ import {
 } from '../lib/media';
 import FavoriteButton from './FavoriteButton';
 import WatchButton from './WatchButton';
+import {
+  addMovieComment,
+  fetchMovieComments,
+  fetchMovieRatings,
+  submitMovieRating,
+} from '../api/userLists';
 
+function getStoredToken() {
+  try {
+    return (
+      window.localStorage.getItem('token') ||
+      window.localStorage.getItem('authToken') ||
+      ''
+    );
+  } catch {
+    return '';
+  }
+}
 export default function DetailPanel({
   item,
   onClose,
@@ -22,10 +39,24 @@ export default function DetailPanel({
   favoriteEntry,
   onToggleFavorite,
   favoritesBusy,
+  watchlistEntry,
+  onToggleWatchlist,
+  watchlistBusy,
   moodMatch,
-}) {
+}){
   const closeRef = useRef(null);
   const [failedSrc, setFailedSrc] = useState('');
+  const [averageScore, setAverageScore] = useState(null);
+  const [ratingCount, setRatingCount] = useState(0);
+  const [userStars, setUserStars] = useState(0);
+  const [ratingBusy, setRatingBusy] = useState(false);
+  const [ratingError, setRatingError] = useState('');
+  const [comments, setComments] = useState([]);
+  const [commentText, setCommentText] = useState('');
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [commentError, setCommentError] = useState('');
+  const [engagementLoading, setEngagementLoading] = useState(false);
+
   const title = getTitle(item);
   const rating = getRating(item);
   const year = getYear(item);
@@ -46,6 +77,96 @@ export default function DetailPanel({
       document.body.style.overflow = previousOverflow;
     };
   }, [onClose]);
+
+  useEffect(() => {
+    if (!item?.id) return;
+    let active = true;
+    const token = getStoredToken();
+
+    setEngagementLoading(true);
+    setRatingError('');
+    setCommentError('');
+
+    Promise.all([
+      fetchMovieRatings(item.id, token).catch(() => null),
+      fetchMovieComments(item.id, token).catch(() => null),
+    ])
+      .then(([ratingData, commentData]) => {
+        if (!active) return;
+        if (ratingData) {
+          setAverageScore(ratingData.average ?? ratingData.avg ?? null);
+          setRatingCount(ratingData.count ?? ratingData.total ?? 0);
+          setUserStars(ratingData.userRating ?? ratingData.userStars ?? 0);
+        }
+        if (commentData && Array.isArray(commentData.comments)) {
+          setComments(commentData.comments);
+        } else if (Array.isArray(commentData)) {
+          setComments(commentData);
+        } else {
+          setComments([]);
+        }
+      })
+      .finally(() => {
+        if (active) setEngagementLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [item?.id]);
+
+  async function handleSelectStar(stars) {
+    const token = getStoredToken();
+    if (!token) {
+      setRatingError('Puan vermek için önce giriş yapmalısınız.');
+      return;
+    }
+    setRatingBusy(true);
+    setRatingError('');
+    try {
+      await submitMovieRating(item.id, stars, token);
+      setUserStars(stars);
+      const updated = await fetchMovieRatings(item.id, token).catch(() => null);
+      if (updated) {
+        setAverageScore(updated.average ?? updated.avg ?? averageScore);
+        setRatingCount(updated.count ?? updated.total ?? ratingCount);
+      }
+    } catch (err) {
+      setRatingError(err?.message || 'Puan kaydedilemedi.');
+    } finally {
+      setRatingBusy(false);
+    }
+  }
+
+  async function handleCommentSubmit(event) {
+    event.preventDefault();
+    const trimmed = commentText.trim();
+    if (!trimmed) return;
+
+    const token = getStoredToken();
+    if (!token) {
+      setCommentError('Yorum yazmak için önce giriş yapmalısınız.');
+      return;
+    }
+
+    setCommentBusy(true);
+    setCommentError('');
+    try {
+      const created = await addMovieComment(item.id, trimmed, token);
+      const newEntry = created?.comment || {
+        id: Date.now(),
+        text: trimmed,
+        username: 'Siz',
+        created_at: new Date().toISOString(),
+      };
+      setComments((prev) => [newEntry, ...prev]);
+      setCommentText('');
+    } catch (err) {
+      setCommentError(err?.message || 'Yorum gönderilemedi.');
+    } finally {
+      setCommentBusy(false);
+    }
+  }
 
   return (
     <div className="drawer-root">
@@ -116,6 +237,79 @@ export default function DetailPanel({
               />
             </div>
           )}
+          {onToggleWatchlist && (
+            <div className="drawer-actions">
+              <button
+                type="button"
+                className={`watch-button${watchlistEntry ? ' is-watched' : ''}`}
+                aria-pressed={Boolean(watchlistEntry)}
+                disabled={watchlistBusy}
+                onClick={() => onToggleWatchlist(item)}
+              >
+                <span className="watch-button-icon" aria-hidden="true">
+                  {watchlistEntry ? '✓' : '+'}
+                </span>
+                <span>{watchlistEntry ? 'İzlenecek listede' : 'İzlenecek'}</span>
+              </button>
+            </div>
+          )}
+
+          <section className="detail-engagement" aria-label="Puan ve Yorumlar">
+            <div className="detail-rating-box">
+              <h3>Kullanıcı Puanı</h3>
+              <p className="detail-rating-summary">
+                {averageScore !== null
+                  ? `Ortalama: ${Number(averageScore).toFixed(1)} / 5 (${ratingCount} oy)`
+                  : 'Henüz puan verilmemiş'}
+              </p>
+              <div className="star-row" role="group" aria-label="1 ile 5 arası puan ver">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    disabled={ratingBusy}
+                    onClick={() => handleSelectStar(star)}
+                    aria-pressed={userStars === star}
+                  >
+                    {star} ★
+                  </button>
+                ))}
+              </div>
+              {ratingError && <p className="field-error">{ratingError}</p>}
+            </div>
+
+            <div className="detail-comments-box">
+              <h3>Yorumlar</h3>
+              <form onSubmit={handleCommentSubmit} className="comment-form">
+                <textarea
+                  rows={2}
+                  placeholder="Bu yapım hakkında düşünceni yaz..."
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  disabled={commentBusy}
+                />
+                <button type="submit" disabled={commentBusy || !commentText.trim()}>
+                  {commentBusy ? 'Gönderiliyor...' : 'Yorum Yap'}
+                </button>
+              </form>
+              {commentError && <p className="field-error">{commentError}</p>}
+
+              {engagementLoading ? (
+                <p className="muted">Yorumlar yükleniyor...</p>
+              ) : comments.length === 0 ? (
+                <p className="muted">Henüz yorum yapılmamış.</p>
+              ) : (
+                <ul className="comment-list">
+                  {comments.map((c, idx) => (
+                    <li key={c.id ?? idx} className="comment-item">
+                      <strong>{c.username || c.user_name || 'Kullanıcı'}</strong>
+                      <p>{c.text || c.comment || c.content}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
         </div>
       </aside>
     </div>

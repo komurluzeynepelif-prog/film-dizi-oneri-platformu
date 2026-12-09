@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const LIST_CONFIG = {
   watched: { dateKey: 'watchedAt', savedAt: 'COALESCE(li.watched_at, li.created_at)' },
   favorite: { dateKey: 'favoritedAt', savedAt: 'li.created_at' },
+  watchlist: { dateKey: 'watchlistedAt', savedAt: 'li.created_at' },
 };
 
 function parseItem(value) {

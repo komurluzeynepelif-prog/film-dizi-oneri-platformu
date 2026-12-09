@@ -8,9 +8,11 @@ import MoodTag from './components/MoodTag';
 import MoodSelector from './components/MoodSelector';
 import PersonalRecommendations from './components/PersonalRecommendations';
 import Rail from './components/Rail';
+import SocialPanel from './components/SocialPanel';
 import { EmptyState, ErrorState, SkeletonGrid, SkeletonHome } from './components/Status';
 import useAuth from './hooks/useAuth';
 import useFavorites from './hooks/useFavorites';
+import useUserList from './hooks/useUserList';
 import useWatchHistory from './hooks/useWatchHistory';
 import { getMood, getMoodMatch, rankForMood } from './lib/moods';
 import { dedupe, getTitle, itemKey } from './lib/media';
@@ -173,6 +175,14 @@ export default function App() {
     reload: reloadFavorites,
     toggleFavorite,
   } = useFavorites(token);
+  const {
+    entries: watchlistEntries,
+    loading: watchlistLoading,
+    error: watchlistError,
+    pending: watchlistPending,
+    reload: reloadWatchlist,
+    toggleItem: toggleWatchlistItem,
+  } = useUserList(token, 'watchlist');
 
   const moodItems =
     mood === 'tumu' || moodResults.mood !== mood ? EMPTY_ITEMS : moodResults.items;
@@ -186,10 +196,16 @@ export default function App() {
     () => new Map(favoriteEntries.map((entry) => [itemKey(entry.item), entry])),
     [favoriteEntries]
   );
+  const watchlistItems = useMemo(
+    () => new Map(watchlistEntries.map((entry) => [itemKey(entry.item), entry])),
+    [watchlistEntries]
+  );
   const historyBusy =
     authLoading || historyLoading || Boolean(historyError) || pending.length > 0;
   const favoritesBusy =
     authLoading || favoritesLoading || Boolean(favoritesError) || favoritesPending.length > 0;
+  const watchlistBusy =
+    authLoading || watchlistLoading || Boolean(watchlistError) || watchlistPending.length > 0;
   const surpriseItems = useMemo(
     () =>
       (mood === 'tumu' ? catalog : moodItems).filter(
@@ -221,6 +237,16 @@ export default function App() {
       void toggleFavorite(item);
     },
     [toggleFavorite, user]
+  );
+  const handleToggleWatchlist = useCallback(
+    (item) => {
+      if (!user) {
+        setAuthOpen(true);
+        return;
+      }
+      void toggleWatchlistItem(item);
+    },
+    [toggleWatchlistItem, user]
   );
 
   const closeDetail = useCallback(() => setSelected(null), []);
@@ -365,8 +391,10 @@ export default function App() {
     if (authError || authActionError) reloadAuth();
     else if (view === 'history' && historyError) reload();
     else if (view === 'favorites' && favoritesError) reloadFavorites();
+    else if (view === 'watchlist' && watchlistError) reloadWatchlist();
     else if (historyError) reload();
     else if (favoritesError) reloadFavorites();
+    else if (watchlistError) reloadWatchlist();
     else if (mode === 'search' && activeQuery) runSearch(activeQuery);
     else loadCatalog();
   }
@@ -462,8 +490,9 @@ export default function App() {
         ...moodItems,
         ...history.map((entry) => entry.item),
         ...favoriteEntries.map((entry) => entry.item),
+        ...watchlistEntries.map((entry) => entry.item),
       ]),
-    [catalog, favoriteEntries, history, moodItems, results]
+    [catalog, favoriteEntries, history, moodItems, results, watchlistEntries]
   );
   const filteredSuggestionCandidates = useMemo(
     () => filterItems(suggestionCandidates, filter),
@@ -522,6 +551,18 @@ export default function App() {
             <button
               type="button"
               className="btn btn-ghost history-toggle"
+              aria-pressed={view === 'watchlist'}
+              onClick={() => {
+                setView(view === 'watchlist' ? 'discover' : 'watchlist');
+                setSelected(null);
+              }}
+            >
+              {view === 'watchlist' ? 'Keşfet' : 'İzlenecek'}
+              <span>{watchlistEntries.length}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost history-toggle"
               aria-pressed={view === 'favorites'}
               onClick={() => {
                 setView(view === 'favorites' ? 'discover' : 'favorites');
@@ -545,6 +586,17 @@ export default function App() {
             </button>
             <button
               type="button"
+              className="btn btn-ghost history-toggle"
+              aria-pressed={view === 'social'}
+              onClick={() => {
+                setView(view === 'social' ? 'discover' : 'social');
+                setSelected(null);
+              }}
+            >
+              {view === 'social' ? 'Keşfet' : 'Sosyal'}
+            </button>
+            <button
+              type="button"
               className="btn btn-ghost auth-toggle"
               disabled={authLoading}
               onClick={() => {
@@ -559,7 +611,69 @@ export default function App() {
       </header>
 
       <main>
-        {view === 'favorites' ? (
+        {view === 'social' ? (
+          <SocialPanel
+            token={token}
+            user={user}
+            onRequireAuth={() => setAuthOpen(true)}
+          />
+        ) : view === 'watchlist' ? (
+          <div className="wrap flow history-page">
+            <div className="section-head">
+              <div>
+                <p className="kicker">Sıraya aldığın yapımlar</p>
+                <h1>İzlenecek listem</h1>
+              </div>
+              <span className="count">{watchlistEntries.length} yapım</span>
+            </div>
+            {authLoading || (user && watchlistLoading) ? (
+              <SkeletonGrid />
+            ) : authError || authActionError || watchlistError ? (
+              <ErrorState
+                message={authError || authActionError || watchlistError}
+                onRetry={authError || authActionError ? reloadAuth : reloadWatchlist}
+              />
+            ) : !user ? (
+              <div className="auth-prompt">
+                <h2>İzleme listen hesabında saklansın.</h2>
+                <p>İzleyeceğin film ve dizileri kaydetmek için giriş yap.</p>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => setAuthOpen(true)}
+                >
+                  Giriş yap veya hesap oluştur
+                </button>
+              </div>
+            ) : watchlistEntries.length ? (
+              <div className="feed">
+                {watchlistEntries.map((entry) => (
+                  <MediaCard
+                    key={itemKey(entry.item)}
+                    item={entry.item}
+                    layout="feed"
+                    watchEntry={watchedItems.get(itemKey(entry.item))}
+                    onToggleWatched={handleToggleWatched}
+                    historyBusy={historyBusy}
+                    favoriteEntry={favoriteItems.get(itemKey(entry.item))}
+                    onToggleFavorite={handleToggleFavorite}
+                    favoritesBusy={favoritesBusy}
+                    watchlistEntry={entry}
+                    onToggleWatchlist={handleToggleWatchlist}
+                    watchlistBusy={watchlistBusy}
+                    onSelect={setSelected}
+                    matchNote={getMatchNote(entry.item)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="İzleme listen henüz boş"
+                message="Daha sonra izlemek istediğin bir yapıma tıkla ve listene ekle."
+              />
+            )}
+          </div>
+        ) : view === 'favorites' ? (
           <div className="wrap flow history-page">
             <div className="section-head">
               <div>
@@ -688,9 +802,15 @@ export default function App() {
             )}
             {mode === 'browse' && <SourceNotice source={catalogSource} />}
 
-            {(authError || authActionError || historyError || favoritesError) && (
+            {(authError || authActionError || historyError || favoritesError || watchlistError) && (
               <div className="wrap history-error" role="alert">
-                <span>{authError || authActionError || historyError || favoritesError}</span>
+                <span>
+                  {authError ||
+                    authActionError ||
+                    historyError ||
+                    favoritesError ||
+                    watchlistError}
+                </span>
                 <button
                   type="button"
                   className="btn btn-ghost"
@@ -989,6 +1109,9 @@ export default function App() {
           favoriteEntry={favoriteItems.get(itemKey(selected))}
           onToggleFavorite={handleToggleFavorite}
           favoritesBusy={favoritesBusy}
+          watchlistEntry={watchlistItems.get(itemKey(selected))}
+          onToggleWatchlist={handleToggleWatchlist}
+          watchlistBusy={watchlistBusy}
           moodMatch={getMoodMatch(selected)}
         />
       )}

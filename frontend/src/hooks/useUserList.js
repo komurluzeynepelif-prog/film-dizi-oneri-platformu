@@ -7,6 +7,7 @@ const EMPTY_LIST = [];
 export default function useUserList(token, listType) {
   const [loadedList, setLoadedList] = useState({
     token: null,
+    listType: null,
     entries: EMPTY_LIST,
     error: '',
   });
@@ -15,22 +16,28 @@ export default function useUserList(token, listType) {
   const requestId = useRef(0);
   const sessionId = useRef(0);
 
-  const entries = token && loadedList.token === token ? loadedList.entries : EMPTY_LIST;
-  const error = token && loadedList.token === token ? loadedList.error : '';
-  const loading = Boolean(token && loadedList.token !== token);
+  const isCurrentScope =
+    Boolean(token && listType) &&
+    loadedList.token === token &&
+    loadedList.listType === listType;
+
+  const entries = isCurrentScope ? loadedList.entries : EMPTY_LIST;
+  const error = isCurrentScope ? loadedList.error : '';
+  const loading = Boolean(token && listType && !isCurrentScope);
 
   const reload = useCallback(async () => {
-    if (!token) return;
+    if (!token || !listType) return;
     const id = ++requestId.current;
     try {
       const currentList = await fetchUserList(listType, token);
       if (requestId.current === id) {
-        setLoadedList({ token, entries: currentList, error: '' });
+        setLoadedList({ token, listType, entries: currentList, error: '' });
       }
     } catch (err) {
       if (requestId.current === id) {
         setLoadedList({
           token,
+          listType,
           entries: EMPTY_LIST,
           error: err instanceof Error ? err.message : 'Kullanıcı listesi yüklenemedi.',
         });
@@ -39,7 +46,7 @@ export default function useUserList(token, listType) {
   }, [listType, token]);
 
   useEffect(() => {
-    if (!token) return undefined;
+    if (!token || !listType) return undefined;
     let active = true;
     const session = ++sessionId.current;
     Promise.resolve().then(() => {
@@ -52,11 +59,11 @@ export default function useUserList(token, listType) {
       if (sessionId.current === session) sessionId.current += 1;
       requestId.current += 1;
     };
-  }, [reload, token]);
+  }, [listType, reload, token]);
 
   const toggleItem = useCallback(
     async (item) => {
-      if (!token || loading || error) return;
+      if (!token || !listType || loading || error) return;
       const key = itemKey(item);
       if (pendingRef.current.has(key)) return;
 
@@ -72,6 +79,7 @@ export default function useUserList(token, listType) {
         if (sessionId.current === session) {
           setLoadedList({
             token,
+            listType,
             entries,
             error: err instanceof Error ? err.message : 'Kullanıcı listesi kaydedilemedi.',
           });
