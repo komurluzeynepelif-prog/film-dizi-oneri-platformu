@@ -1,8 +1,15 @@
 import Poster from './Poster';
 import MoodTag from './MoodTag';
-import { getRating, getTitle, getTypeLabel, getYear, scoreTone } from '../lib/media';
+import { getRating, getTypeLabel, getYear, scoreTone } from '../lib/media';
 import FavoriteButton from './FavoriteButton';
 import WatchButton from './WatchButton';
+import {
+  getDisplayTitle,
+  getGenreNames,
+  getMediaOverview,
+} from '../lib/mediaMetadata';
+import GenreTags from './GenreTags';
+import MediaCredits from './MediaCredits';
 
 export default function MediaCard({
   item,
@@ -17,11 +24,12 @@ export default function MediaCard({
   matchNote = '',
   moodMatch = null,
 }) {
-  const title = getTitle(item);
+  const title = getDisplayTitle(item);
   const year = getYear(item);
   const rating = getRating(item);
   const type = getTypeLabel(item);
-  const overview = item.overview?.trim() || 'Özet bilgisi bulunmuyor.';
+  const overview = getMediaOverview(item);
+  const genre = getGenreNames(item);
   const watchButton = onToggleWatched && (
     <WatchButton
       watched={Boolean(watchEntry)}
@@ -44,7 +52,7 @@ export default function MediaCard({
       <div className="feed-entry">
         <button type="button" className="feed-card" onClick={() => onSelect(item)}>
           <div className="feed-poster">
-            <Poster path={item.poster_path} title={title} />
+            <Poster path={item.poster_path} title={title} year={year} genre={genre} />
           </div>
           <div className="feed-copy">
             <div className="meta-row">
@@ -55,6 +63,8 @@ export default function MediaCard({
               )}
             </div>
             <h3>{title}</h3>
+            <GenreTags item={item} />
+            <MediaCredits item={item} compact />
             <p>{overview}</p>
             <MoodTag mood={moodMatch} />
             {matchNote && <span className="match-note">{matchNote}</span>}
@@ -82,7 +92,7 @@ export default function MediaCard({
     <article className="card card--rail">
       <button type="button" className="card-hit" onClick={() => onSelect(item)}>
         <div className="card-poster">
-          <Poster path={item.poster_path} title={title} />
+          <Poster path={item.poster_path} title={title} year={year} genre={genre} />
           <div className="card-badges">
             <span className="badge">{type}</span>
             {rating && (
@@ -93,6 +103,8 @@ export default function MediaCard({
         <div className="card-copy">
           <h3>{title}</h3>
           <p>{year || 'Tarih yok'}</p>
+          <GenreTags item={item} limit={2} />
+          <MediaCredits item={item} compact />
           <MoodTag mood={moodMatch} />
           {matchNote && <span className="match-note">{matchNote}</span>}
         </div>

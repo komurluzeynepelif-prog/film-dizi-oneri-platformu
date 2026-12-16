@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchCatalogPage, searchMedia } from './api/discovery';
 import AuthModal from './components/AuthModal';
+import AppDrawer from './components/AppDrawer';
 import DetailPanel from './components/DetailPanel';
+import GenreFilter from './components/GenreFilter';
 import Hero from './components/Hero';
 import MediaCard from './components/MediaCard';
 import MoodTag from './components/MoodTag';
 import MoodSelector from './components/MoodSelector';
+import MonthlyWatchSummary from './components/MonthlyWatchSummary';
 import PersonalRecommendations from './components/PersonalRecommendations';
 import Rail from './components/Rail';
 import { EmptyState, ErrorState, SkeletonGrid, SkeletonHome } from './components/Status';
@@ -14,6 +17,8 @@ import useFavorites from './hooks/useFavorites';
 import useWatchHistory from './hooks/useWatchHistory';
 import { getMood, getMoodMatch, rankForMood } from './lib/moods';
 import { dedupe, getTitle, itemKey } from './lib/media';
+import { filterByGenre, GENRE_FILTERS } from './lib/genreFilters';
+import { rankPopularSeries } from './lib/mediaInsights';
 import { getRecommendationNote } from './lib/recommendations';
 import { normalizeCompactSearchText, matchesSearchText } from './lib/searchText';
 import { findTitleSuggestions } from './lib/searchSuggestions';
@@ -24,9 +29,13 @@ const EMPTY_ITEMS = [];
 function Mark() {
   return (
     <span className="mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="18" height="18">
-        <circle cx="12" cy="12" r="8.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
-        <circle cx="12" cy="12" r="2.1" fill="currentColor" />
+      <svg viewBox="0 0 48 48" width="27" height="27" fill="none">
+        <path d="M19 5 25 11 31 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        <path d="M8 16 12 9h28l-4 7" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+        <path d="m16 9 5 7m5-7 5 7m5-7 4 6" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="7" y="15" width="34" height="27" rx="4" stroke="currentColor" strokeWidth="2" />
+        <rect x="12" y="20" width="24" height="16" rx="2" stroke="currentColor" strokeWidth="1.5" />
+        <path d="m22 24 7 4-7 4z" fill="currentColor" />
       </svg>
     </span>
   );
@@ -57,9 +66,9 @@ function FilterTabs({ value, onChange, counts }) {
   );
 }
 
-function Section({ kicker, title, count, children }) {
+function Section({ id, kicker, title, count, children }) {
   return (
-    <section className="section">
+    <section className="section" id={id}>
       <div className="section-head">
         <div>
           <p className="kicker">{kicker}</p>
@@ -136,16 +145,21 @@ export default function App() {
   const [mode, setMode] = useState('browse');
   const [view, setView] = useState('discover');
   const [filter, setFilter] = useState('all');
+  const [genreFilter, setGenreFilter] = useState(null);
+  const activeGenreLabel = GENRE_FILTERS.find((genre) => genre.id === genreFilter)?.label;
   const [mood, setMood] = useState('tumu');
   const [moodResults, setMoodResults] = useState({ mood: 'tumu', items: [], error: '' });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [scrollTarget, setScrollTarget] = useState('');
   const [authOpen, setAuthOpen] = useState(false);
   const [authActionError, setAuthActionError] = useState('');
   const [surpriseMessage, setSurpriseMessage] = useState('');
   const requestId = useRef(0);
   const loadingMoreRef = useRef(false);
+  const drawerTriggerRef = useRef(null);
   const {
     token,
     user,
@@ -345,7 +359,7 @@ export default function App() {
     runSearch(title);
   }
 
-  function backToShowcase() {
+  function backToShowcase(shouldScrollToTop = true) {
     requestId.current += 1;
     setQuery('');
     setActiveQuery('');
@@ -356,7 +370,7 @@ export default function App() {
     setView('discover');
     setMode('browse');
     setFilter('all');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (shouldScrollToTop) window.scrollTo({ top: 0, behavior: 'smooth' });
     if (catalog.length === 0) loadCatalog();
     else setLoading(false);
   }
@@ -375,9 +389,65 @@ export default function App() {
     try {
       logout();
       setAuthActionError('');
+      setView('discover');
+      setSelected(null);
+      setAuthOpen(false);
     } catch (err) {
       setAuthActionError(err instanceof Error ? err.message : 'Oturum kapatılamadı.');
     }
+  }
+
+  function navigateFromDrawer(destination) {
+    setDrawerOpen(false);
+    setSelected(null);
+    if (destination === 'favorites' || destination === 'history') {
+      setScrollTarget('');
+      setView(destination);
+      return;
+    }
+
+    setScrollTarget(
+      destination === 'trending' ? 'weekly-trending' : 'monthly-watch-summary'
+    );
+    if (destination === 'trending') {
+      setMood('tumu');
+      setGenreFilter(null);
+    }
+    backToShowcase(false);
+  }
+
+  function resetPageState() {
+    const confirmed = window.confirm(
+      'Yalnızca arama, filtre ve sayfa görünümü sıfırlanacak. Hesap, favoriler, izleme geçmişi ve yorumlar korunacak. Devam edilsin mi?'
+    );
+    if (!confirmed) return;
+
+    requestId.current += 1;
+    loadingMoreRef.current = false;
+    setQuery('');
+    setActiveQuery('');
+    setResults([]);
+    setSearchPage(1);
+    setSearchHasMore(false);
+    setSearchSource('tmdb');
+    setLoadingMore(false);
+    setPageError('');
+    setMode('browse');
+    setView('discover');
+    setFilter('all');
+    setGenreFilter(null);
+    setMood('tumu');
+    setMoodResults({ mood: 'tumu', items: [], error: '' });
+    setSelected(null);
+    setAuthOpen(false);
+    setAuthActionError('');
+    setSurpriseMessage('');
+    setError('');
+    setScrollTarget('');
+    setDrawerOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (catalog.length === 0) loadCatalog();
+    else setLoading(false);
   }
 
   function chooseSurprise() {
@@ -432,27 +502,43 @@ export default function App() {
   }
 
   const source = mode === 'search' ? results : catalog;
+  const genreSource = useMemo(
+    () => filterByGenre(source, genreFilter),
+    [genreFilter, source]
+  );
   const series = useMemo(
-    () => source.filter((item) => item.media_type === 'tv'),
-    [source]
+    () => genreSource.filter((item) => item.media_type === 'tv'),
+    [genreSource]
+  );
+  const popularSeries = useMemo(
+    () => rankPopularSeries(catalog, favoriteEntries, genreFilter),
+    [catalog, favoriteEntries, genreFilter]
   );
   const films = useMemo(
-    () => source.filter((item) => item.media_type === 'movie'),
-    [source]
+    () => genreSource.filter((item) => item.media_type === 'movie'),
+    [genreSource]
   );
-  const visible = useMemo(() => filterItems(source, filter), [source, filter]);
-  const moodVisible = filterItems(moodItems, filter);
-  const moodCounts = mediaCounts(moodItems);
+  const visible = useMemo(() => filterItems(genreSource, filter), [filter, genreSource]);
+  const moodGenreItems = useMemo(
+    () => filterByGenre(moodItems, genreFilter),
+    [genreFilter, moodItems]
+  );
+  const moodVisible = filterItems(moodGenreItems, filter);
+  const moodCounts = mediaCounts(moodGenreItems);
   const featured = filter === 'movie' ? films[0] || null : series[0] || films[0] || null;
-  const counts = { all: source.length, tv: series.length, movie: films.length };
+  const counts = { all: genreSource.length, tv: series.length, movie: films.length };
   const initialLoading = loading && mode === 'browse' && catalog.length === 0;
   const listLoading = loading && mode === 'search';
   const feedTitle =
     filter === 'tv' ? 'Tüm diziler' : filter === 'movie' ? 'Tüm filmler' : 'Keşif akışı';
   const moodDetails = getMood(mood);
-  const recommendationItems = useMemo(
+  const recommendationCandidates = useMemo(
     () => dedupe([...catalog, ...moodItems, ...results]),
     [catalog, moodItems, results]
+  );
+  const recommendationItems = useMemo(
+    () => filterByGenre(recommendationCandidates, genreFilter),
+    [genreFilter, recommendationCandidates]
   );
   const suggestionCandidates = useMemo(
     () =>
@@ -466,8 +552,8 @@ export default function App() {
     [catalog, favoriteEntries, history, moodItems, results]
   );
   const filteredSuggestionCandidates = useMemo(
-    () => filterItems(suggestionCandidates, filter),
-    [filter, suggestionCandidates]
+    () => filterByGenre(filterItems(suggestionCandidates, filter), genreFilter),
+    [filter, genreFilter, suggestionCandidates]
   );
   const titleSuggestions = useMemo(
     () => findTitleSuggestions(activeQuery, filteredSuggestionCandidates, visible),
@@ -484,6 +570,20 @@ export default function App() {
   const showTitleSuggestions =
     !hasExactSearchMatch && (visible.length <= 3 || !hasDirectSearchMatch);
 
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+
+  useEffect(() => {
+    if (!scrollTarget || mode !== 'browse' || view !== 'discover' || loading) return undefined;
+
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(scrollTarget);
+      if (!target) return;
+      target.scrollIntoView({ behavior: 'instant', block: 'start' });
+      setScrollTarget('');
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [catalog.length, filter, genreFilter, loading, mode, mood, scrollTarget, view]);
+
   return (
     <div className="app" style={{ '--mood-tint': moodDetails.tint }}>
       <header className="topbar">
@@ -491,7 +591,7 @@ export default function App() {
           <button type="button" className="brand" onClick={backToShowcase}>
             <Mark />
             <span>
-              <strong>PERDE</strong>
+              <strong>MOODFLIX</strong>
               <small>Film ve dizi keşfi</small>
             </span>
           </button>
@@ -508,7 +608,7 @@ export default function App() {
               onChange={(event) => setQuery(event.target.value)}
               autoComplete="off"
             />
-            <button type="submit" className="btn btn-gold">
+            <button type="submit" className="btn btn-red">
               Ara
             </button>
             {mode === 'search' && view === 'discover' && (
@@ -521,46 +621,46 @@ export default function App() {
           <div className="nav-actions">
             <button
               type="button"
-              className="btn btn-ghost history-toggle"
-              aria-pressed={view === 'favorites'}
-              onClick={() => {
-                setView(view === 'favorites' ? 'discover' : 'favorites');
-                setSelected(null);
-              }}
+              className="btn btn-ghost menu-toggle"
+              ref={drawerTriggerRef}
+              aria-expanded={drawerOpen}
+              aria-controls="app-drawer"
+              aria-label={drawerOpen ? 'Menüyü kapat' : 'Menüyü aç'}
+              onClick={() => setDrawerOpen((open) => !open)}
             >
-              {view === 'favorites' ? 'Keşfet' : 'Favoriler'}
-              <span>{favorites.length}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost history-toggle"
-              aria-pressed={view === 'history'}
-              onClick={() => {
-                setView(view === 'history' ? 'discover' : 'history');
-                setSelected(null);
-              }}
-            >
-              {view === 'history' ? 'Keşfet' : 'İzleme geçmişim'}
-              <span>{history.length}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost auth-toggle"
-              disabled={authLoading}
-              onClick={() => {
-                if (user) handleLogout();
-                else setAuthOpen(true);
-              }}
-            >
-              {authLoading ? 'Kontrol ediliyor…' : user ? 'Çıkış yap' : 'Giriş yap'}
+              <span className="menu-toggle-icon" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              <span className="menu-toggle-label">Menü</span>
             </button>
           </div>
         </div>
       </header>
 
+      <AppDrawer
+        open={drawerOpen}
+        activeView={view}
+        authLoading={authLoading}
+        user={user}
+        onClose={closeDrawer}
+        onNavigate={navigateFromDrawer}
+        onLogin={() => {
+          setDrawerOpen(false);
+          setAuthOpen(true);
+        }}
+        onLogout={() => {
+          handleLogout();
+          setDrawerOpen(false);
+        }}
+        onReset={resetPageState}
+        triggerRef={drawerTriggerRef}
+      />
+
       <main>
         {view === 'favorites' ? (
-          <div className="wrap flow history-page">
+          <div className="wrap flow history-page favorites-page">
             <div className="section-head">
               <div>
                 <p className="kicker">Sakladığın hikâyeler</p>
@@ -581,7 +681,7 @@ export default function App() {
                 <p>Favori listeni oluşturmak ve tüm cihazlarından görmek için giriş yap.</p>
                 <button
                   type="button"
-                  className="btn btn-gold"
+                  className="btn btn-red"
                   onClick={() => setAuthOpen(true)}
                 >
                   Giriş yap veya hesap oluştur
@@ -634,7 +734,7 @@ export default function App() {
                 <p>İzlediklerini saklamak ve sana özel öneriler almak için giriş yap.</p>
                 <button
                   type="button"
-                  className="btn btn-gold"
+                  className="btn btn-red"
                   onClick={() => setAuthOpen(true)}
                 >
                   Giriş yap veya hesap oluştur
@@ -673,7 +773,7 @@ export default function App() {
                   <div className="mood-actions">
                     <button
                       type="button"
-                      className="btn btn-gold surprise-button"
+                      className="btn btn-red surprise-button"
                       disabled={authLoading || historyLoading || Boolean(historyError) || moodLoading}
                       onClick={chooseSurprise}
                     >
@@ -684,6 +784,7 @@ export default function App() {
                     )}
                   </div>
                 </MoodSelector>
+                <GenreFilter value={genreFilter} onChange={setGenreFilter} />
               </div>
             )}
             {mode === 'browse' && <SourceNotice source={catalogSource} />}
@@ -723,6 +824,7 @@ export default function App() {
                       onToggleFavorite={handleToggleFavorite}
                       favoritesBusy={favoritesBusy}
                       matchNote={getMatchNote(featured)}
+                      moodMatch={getMoodMatch(featured)}
                     />
                   ) : (
                     <div className="wrap state-wrap">
@@ -777,13 +879,25 @@ export default function App() {
                     ) : (
                       <EmptyState
                         title="Bu modda sonuç bulunamadı"
-                        message="Başka bir ruh hâli seçebilir veya daha sonra yeniden deneyebilirsin."
+                        message={
+                          activeGenreLabel
+                            ? `${activeGenreLabel} türünde bu ruh hâline uygun içerik bulunamadı.`
+                            : 'Başka bir ruh hâli seçebilir veya daha sonra yeniden deneyebilirsin.'
+                        }
                       />
                     )}
                   </section>
                 )}
 
                 <div className="wrap flow">
+                  <MonthlyWatchSummary
+                    history={history}
+                    loading={authLoading || historyLoading}
+                    authenticated={Boolean(user)}
+                    error={historyError}
+                    onSignIn={() => setAuthOpen(true)}
+                  />
+
                   <PersonalRecommendations
                     items={recommendationItems}
                     history={history}
@@ -805,6 +919,28 @@ export default function App() {
                   {moodDetails.id === 'tumu' && (
                     <>
                       <FilterTabs value={filter} onChange={setFilter} counts={counts} />
+
+                      {filter !== 'movie' && popularSeries.length > 0 && (
+                        <Section
+                          kicker="Favorilerden ve yüksek puanlardan"
+                          title="En Çok Favorilenen Diziler & Popüler"
+                          count={popularSeries.length}
+                        >
+                          <Rail
+                            items={popularSeries}
+                            onSelect={setSelected}
+                            label="En çok favorilenen ve popüler diziler"
+                            size="feature"
+                            watchedItems={watchedItems}
+                            onToggleWatched={handleToggleWatched}
+                            historyBusy={historyBusy}
+                            favoriteItems={favoriteItems}
+                            onToggleFavorite={handleToggleFavorite}
+                            favoritesBusy={favoritesBusy}
+                            getMatchNote={getMatchNote}
+                          />
+                        </Section>
+                      )}
 
                       {filter !== 'movie' && (
                         <Section kicker="Öne çıkan vitrin" title="Diziler" count={series.length}>
@@ -850,7 +986,8 @@ export default function App() {
                       )}
 
                       <Section
-                        kicker={filter === 'all' ? 'Bu hafta' : 'Liste'}
+                        id="weekly-trending"
+                        kicker={filter === 'all' ? 'Bu haftanın trendi' : 'Liste'}
                         title={feedTitle}
                         count={visible.length}
                       >
@@ -876,7 +1013,11 @@ export default function App() {
                         ) : (
                           <EmptyState
                             title="Sonuç yok"
-                            message="Bu filtrede gösterilecek içerik bulunamadı."
+                            message={
+                              activeGenreLabel
+                                ? `${activeGenreLabel} türü için bu listede içerik bulunamadı.`
+                                : 'Bu filtrede gösterilecek içerik bulunamadı.'
+                            }
                           />
                         )}
                       </Section>
@@ -926,6 +1067,7 @@ export default function App() {
                     </div>
                   </section>
                 )}
+                <GenreFilter value={genreFilter} onChange={setGenreFilter} />
                 <FilterTabs value={filter} onChange={setFilter} counts={counts} />
 
                 {listLoading && <SkeletonGrid />}
@@ -936,7 +1078,9 @@ export default function App() {
                     message={
                       titleSuggestions.length
                         ? 'Yakın başlıklardan birini seçerek yeniden arayabilirsiniz.'
-                        : `“${activeQuery}” için bu filtrede sonuç yok. Başka bir kelime deneyin veya vitrine dönün.`
+                        : activeGenreLabel
+                          ? `“${activeQuery}” için ${activeGenreLabel} türünde sonuç yok. Başka bir kelime deneyin veya tür filtresini temizleyin.`
+                          : `“${activeQuery}” için bu filtrede sonuç yok. Başka bir kelime deneyin veya vitrine dönün.`
                     }
                   />
                 )}
@@ -974,7 +1118,7 @@ export default function App() {
 
       <footer className="footer">
         <div className="wrap footer-inner">
-          <span>Perde</span>
+          <span>MOODFLIX</span>
           <span>Afişler TMDB görselleriyle gelir</span>
         </div>
       </footer>

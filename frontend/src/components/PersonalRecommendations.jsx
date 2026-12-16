@@ -37,7 +37,7 @@ export default function PersonalRecommendations({
         <p className="muted-copy">
           Geçmişini hesabına kaydet ve sana uygun önerileri gör.
         </p>
-        <button type="button" className="btn btn-ghost auth-cta" onClick={onSignIn}>
+        <button type="button" className="btn btn-red auth-cta" onClick={onSignIn}>
           Giriş yap veya hesap oluştur
         </button>
       </section>

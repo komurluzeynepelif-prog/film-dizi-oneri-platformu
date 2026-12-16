@@ -19,6 +19,7 @@ export default function MoodSelector({ value, onChange, children }) {
             type="button"
             className="mood-option"
             data-active={value === mood.id}
+            data-mood={mood.id}
             style={{ '--mood-tint': mood.tint }}
             aria-pressed={value === mood.id}
             onClick={() => onChange(mood.id)}
@@ -26,13 +27,19 @@ export default function MoodSelector({ value, onChange, children }) {
             <span className="mood-emoji" aria-hidden="true">
               {mood.emoji}
             </span>
-            <span>{mood.label}</span>
+            <span className="mood-option-copy">
+              <strong>{mood.label}</strong>
+              <small>{mood.id === 'tumu' ? 'Tüm hikâyeler' : 'Bu hisse göre seç'}</small>
+            </span>
           </button>
         ))}
       </div>
       <p className="mood-quote" style={{ '--mood-tint': activeMood.tint }} aria-live="polite">
         <span aria-hidden="true">{activeMood.emoji}</span>
-        {activeMood.quote}
+        <span className="mood-quote-copy">
+          <strong>Bugünün notu</strong>
+          <span>{activeMood.quote}</span>
+        </span>
       </p>
     </section>
   );

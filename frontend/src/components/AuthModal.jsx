@@ -57,7 +57,7 @@ export default function AuthModal({ open, busy, onClose, onLogin, onRegister }) 
         >
           ×
         </button>
-        <p className="kicker">Perde hesabı</p>
+        <p className="kicker">MOODFLIX hesabı</p>
         <h2 id="auth-title">{mode === 'register' ? 'Hesap oluştur' : 'Tekrar hoş geldin'}</h2>
         <p className="muted-copy">
           İzleme geçmişin hesabına kaydedilir ve önerilerini kişiselleştirir.
@@ -97,7 +97,7 @@ export default function AuthModal({ open, busy, onClose, onLogin, onRegister }) 
             />
           </label>
           {error && <p className="auth-error" role="alert">{error}</p>}
-          <button type="submit" className="btn btn-gold" disabled={busy}>
+          <button type="submit" className="btn btn-red" disabled={busy}>
             {busy ? 'İşleniyor…' : mode === 'register' ? 'Hesap oluştur' : 'Giriş yap'}
           </button>
         </form>
