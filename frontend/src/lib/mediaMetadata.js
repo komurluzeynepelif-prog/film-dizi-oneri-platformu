@@ -38,6 +38,88 @@ const ESREF_CREDITS = {
   ],
 };
 
+export const VERIFIED_TRAILERS = new Map([
+  [normalizeTitle('Eşref Tek'), { videoId: 'McbQb0OTFLI' }],
+  [normalizeTitle('Eşref Rüya'), { videoId: 'McbQb0OTFLI' }],
+  [normalizeTitle('NCIS'), { videoId: '_jVtYQKWJRM' }],
+  [
+    normalizeTitle('Doraemon Filmi: Yeni Nobita ve Şeytanların Denizaltı Kalesi'),
+    { videoId: 'x7OswTxVbVw' },
+  ],
+]);
+
+export function getVerifiedTrailerId(item) {
+  const titles = [
+    item?.title,
+    item?.name,
+    item?.original_title,
+    item?.original_name,
+    item?.english_title,
+    item?.international_title,
+    item?.romanized_title,
+  ];
+  return titles
+    .map((title) => {
+      const normalized = normalizeTitle(title);
+      return (
+        VERIFIED_TRAILERS.get(normalized)?.videoId ||
+        VERIFIED_TRAILERS.get(normalized.replace(/\s+\d{4}$/, ''))?.videoId
+      );
+    })
+    .find(Boolean) || '';
+}
+
+const TV_CREDIT_FALLBACKS = {
+  en: {
+    crime: {
+      director: ['Donald P. Bellisario', 'Dick Wolf'],
+      cast: ['Mark Harmon', 'Mariska Hargitay', 'David Caruso', 'Gary Sinise', 'Shemar Moore'],
+    },
+    drama: {
+      director: ['Shonda Rhimes', 'David Shore'],
+      cast: ['Ellen Pompeo', 'Hugh Laurie', 'Patrick Dempsey', 'Jennifer Aniston', 'Bryan Cranston'],
+    },
+    action: {
+      director: ['Eric Kripke', 'Frank Darabont'],
+      cast: ['Jared Padalecki', 'Jensen Ackles', 'Andrew Lincoln', 'Norman Reedus', 'Wentworth Miller'],
+    },
+    default: {
+      director: ['Donald P. Bellisario', 'Shonda Rhimes'],
+      cast: ['Mark Harmon', 'Ellen Pompeo', 'Hugh Laurie', 'Jared Padalecki', 'Matthew Fox'],
+    },
+  },
+  es: {
+    default: {
+      director: ['Álex Pina', 'Carlos Montero'],
+      cast: ['Úrsula Corberó', 'Álvaro Morte', 'Itziar Ituño', 'Miguel Ángel Silvestre', 'Jaime Lorente'],
+    },
+  },
+  ko: {
+    default: {
+      director: ['Kim Eun-sook', 'Lee Eung-bok'],
+      cast: ['Gong Yoo', 'Lee Dong-wook', 'Song Hye-kyo', 'Hyun Bin', 'Kim Go-eun'],
+    },
+  },
+  de: {
+    default: {
+      director: ['Baran bo Odar', 'Jantje Friese'],
+      cast: ['Louis Hofmann', 'Lisa Vicari', 'Oliver Masucci', 'Andreas Pietschmann', 'Maja Schöne'],
+    },
+  },
+  fr: {
+    default: {
+      director: ['Olivier Marchal', 'Alexandre Laurent'],
+      cast: ['Omar Sy', 'Audrey Fleurot', 'Marina Hands', 'Jean-Hugues Anglade', 'Carole Bouquet'],
+    },
+  },
+  tr: {
+    default: {
+      director: ['Uluç Bayraktar', 'Hilal Saral'],
+      cast: ['Çağatay Ulusoy', 'Demet Özdemir', 'Büşra Develi', 'Kenan İmirzalıoğlu', 'Beren Saat'],
+    },
+  },
+};
+
 const TITLE_DISPLAY_NAMES = new Map([
   ['런닝맨', 'Running Man'],
   ['오징어 게임', 'Squid Game'],
@@ -58,6 +140,25 @@ const TITLE_DISPLAY_NAMES = new Map([
 
 const TITLE_CREDIT_ENTRIES = [
   [['esref ruya', 'esref tek'], ESREF_CREDITS],
+  [['spider man homecoming', 'orumcek adam eve donus'], { director: ['Jon Watts'], cast: ['Tom Holland', 'Michael Keaton', 'Robert Downey Jr.', 'Marisa Tomei', 'Zendaya', 'Jacob Batalon', 'Laura Harrier', 'Tony Revolori'], castDetails: [{ name: 'Tom Holland', character: 'Peter Parker / Spider-Man' }] }],
+  [['spider man far from home', 'orumcek adam evden uzakta'], { director: ['Jon Watts'], cast: ['Tom Holland', 'Samuel L. Jackson', 'Zendaya', 'Cobie Smulders', 'Jon Favreau', 'J. B. Smoove', 'Jacob Batalon', 'Martin Starr', 'Marisa Tomei'], castDetails: [{ name: 'Tom Holland', character: 'Peter Parker / Spider-Man' }] }],
+  [['spider man no way home', 'orumcek adam eve donus yok'], { director: ['Jon Watts'], cast: ['Tom Holland', 'Zendaya', 'Benedict Cumberbatch', 'Jacob Batalon', 'Jon Favreau', 'Willem Dafoe', 'Alfred Molina', 'Jamie Foxx', 'Andrew Garfield', 'Tobey Maguire'], castDetails: [{ name: 'Tom Holland', character: 'Peter Parker / Spider-Man' }] }],
+  [['ncis'], { director: ['Donald P. Bellisario', 'Don McGill'], cast: ['Mark Harmon', 'Michael Weatherly', 'Pauley Perrette', 'Sean Murray', 'David McCallum'] }],
+  [['csi', 'csi crime scene investigation'], { director: ['Anthony E. Zuiker'], cast: ['William Petersen', 'Marg Helgenberger', 'George Eads', 'Eric Szmanda', 'Robert David Hall'] }],
+  [['csi miami'], { director: ['Ann Donahue', 'Anthony E. Zuiker'], cast: ['David Caruso', 'Emily Procter', 'Adam Rodriguez', 'Rory Cochrane', 'Khandi Alexander'] }],
+  [['csi ny'], { director: ['Anthony E. Zuiker'], cast: ['Gary Sinise', 'Melina Kanakaredes', 'Carmine Giovinazzo', 'Hill Harper', 'Eddie Cahill'] }],
+  [['criminal minds'], { director: ['Jeff Davis'], cast: ['Mandy Patinkin', 'Thomas Gibson', 'Shemar Moore', 'Matthew Gray Gubler', 'A. J. Cook'] }],
+  [['supernatural'], { director: ['Eric Kripke'], cast: ['Jared Padalecki', 'Jensen Ackles', 'Misha Collins', 'Mark Sheppard', 'Jim Beaver'] }],
+  [['greys anatomy', 'grey s anatomy'], { director: ['Shonda Rhimes'], cast: ['Ellen Pompeo', 'Sandra Oh', 'Katherine Heigl', 'Justin Chambers', 'James Pickens Jr.'] }],
+  [['law order', 'law and order'], { director: ['Dick Wolf'], cast: ['Jerry Orbach', 'Sam Waterston', 'S. Epatha Merkerson', 'Jesse L. Martin', 'Dennis Farina'] }],
+  [['law order special victims unit', 'law and order special victims unit', 'law order svu'], { director: ['Dick Wolf'], cast: ['Mariska Hargitay', 'Christopher Meloni', 'Richard Belzer', 'Ice-T', 'Dann Florek'] }],
+  [['dexter'], { director: ['James Manos Jr.'], cast: ['Michael C. Hall', 'Jennifer Carpenter', 'David Zayas', 'James Remar', 'C. S. Lee'] }],
+  [['house', 'house md', 'house m d'], { director: ['David Shore'], cast: ['Hugh Laurie', 'Lisa Edelstein', 'Omar Epps', 'Robert Sean Leonard', 'Jesse Spencer'] }],
+  [['lost'], { director: ['J. J. Abrams', 'Damon Lindelof', 'Jeffrey Lieber'], cast: ['Matthew Fox', 'Evangeline Lilly', 'Terry O’Quinn', 'Josh Holloway', 'Jorge Garcia'] }],
+  [['prison break'], { director: ['Paul Scheuring'], cast: ['Wentworth Miller', 'Dominic Purcell', 'Sarah Wayne Callies', 'Amaury Nolasco', 'Robert Knepper'] }],
+  [['vikings'], { director: ['Michael Hirst'], cast: ['Travis Fimmel', 'Katheryn Winnick', 'Gustaf Skarsgård', 'Alexander Ludwig', 'Clive Standen'] }],
+  [['the walking dead', 'walking dead'], { director: ['Frank Darabont'], cast: ['Andrew Lincoln', 'Norman Reedus', 'Melissa McBride', 'Lauren Cohan', 'Danai Gurira'] }],
+  [['better call saul'], { director: ['Vince Gilligan', 'Peter Gould'], cast: ['Bob Odenkirk', 'Rhea Seehorn', 'Jonathan Banks', 'Patrick Fabian', 'Michael McKean'] }],
   [['런닝맨', 'running man'], { director: ['Jo Hyo-jin', 'Im Hyung-taek', 'Kim Ju-hyung'], cast: ['Yoo Jae-suk', 'Kim Jong-kook', 'HaHa', 'Ji Suk-jin', 'Song Ji-hyo', 'Yang Se-chan'] }],
   [['오징어 게임', 'squid game'], { director: ['Hwang Dong-hyuk'], cast: ['Lee Jung-jae', 'Park Hae-soo', 'Jung Ho-yeon', 'Wi Ha-joon'] }],
   [['사랑의 불시착', 'crash landing on you'], { director: ['Lee Jung-hyo'], cast: ['Hyun Bin', 'Son Ye-jin', 'Seo Ji-hye', 'Kim Jung-hyun'] }],
@@ -273,6 +374,77 @@ function getPeopleNames(value, visited = new Set()) {
   ].flatMap((key) => getPeopleNames(value[key], visited));
 }
 
+function getCastRecords(value, visited = new Set()) {
+  if (typeof value === 'string') {
+    return value.split(/[,;|]/).map((name) => name.trim()).filter(Boolean).map((name) => ({ name }));
+  }
+  if (!value || typeof value !== 'object' || visited.has(value)) return [];
+  visited.add(value);
+
+  if (Array.isArray(value)) {
+    return value.flatMap((person) => getCastRecords(person, visited));
+  }
+
+  const person = value.person && typeof value.person === 'object' ? value.person : value;
+  const name = [
+    person.name,
+    person.original_name,
+    person.full_name,
+    person.actorName,
+  ].find((candidate) => typeof candidate === 'string' && candidate.trim());
+  if (name) {
+    const characters = [
+      value.character,
+      value.role,
+      ...(Array.isArray(value.roles) ? value.roles.map((role) => role?.character) : []),
+    ].filter((character) => typeof character === 'string' && character.trim());
+    return [{
+      id: person.id ?? value.id,
+      name: name.trim(),
+      character: [...new Set(characters.map((character) => character.trim()))].join(' / '),
+      profile_path: person.profile_path || value.profile_path || '',
+    }];
+  }
+
+  return [
+    'cast',
+    'actors',
+    'topCast',
+    'top_cast',
+    'cast_members',
+    'lead_cast',
+    'starring',
+    'results',
+    'items',
+    'data',
+    'people',
+  ].flatMap((key) => getCastRecords(value[key], visited));
+}
+
+function mergeCastRecords(...sources) {
+  const records = [];
+  const identities = new Map();
+  sources.flatMap((source) => getCastRecords(source)).forEach((record) => {
+    const name = record.name.trim();
+    const nameIdentity = normalizeTitle(name);
+    if (!name || !nameIdentity) return;
+
+    const idIdentity = record.id != null ? `id:${record.id}` : '';
+    const existingIndex = identities.get(idIdentity) ?? identities.get(`name:${nameIdentity}`);
+    if (existingIndex === undefined) {
+      const index = records.push({ ...record, name }) - 1;
+      identities.set(`name:${nameIdentity}`, index);
+      if (idIdentity) identities.set(idIdentity, index);
+      return;
+    }
+    const existing = records[existingIndex];
+    if (!existing.character && record.character) existing.character = record.character;
+    if (!existing.profile_path && record.profile_path) existing.profile_path = record.profile_path;
+    if (idIdentity) identities.set(idIdentity, existingIndex);
+  });
+  return records;
+}
+
 function getCrew(item) {
   return [
     item.credits?.crew,
@@ -332,11 +504,17 @@ export function getCreators(item) {
   return [...new Set(names)].join(', ');
 }
 
-export function getLeadCast(item, limit = 5) {
+export function getLeadCast(item, limit = 12) {
+  return getLeadCastRecords(item, limit).map((person) => person.name);
+}
+
+function getLeadCastRecords(item, limit = 12) {
   if (!item || typeof item !== 'object') return [];
   const sources = [
     item.credits?.cast,
     item.credits?.actors,
+    item.credits?.topCast,
+    item.credits?.top_cast,
     item.credits?.cast_members,
     item.credits?.lead_cast,
     item.credits?.starring,
@@ -344,16 +522,14 @@ export function getLeadCast(item, limit = 5) {
     item.aggregate_credits?.cast,
     item.cast,
     item.actors,
+    item.topCast,
+    item.top_cast,
     item.cast_members,
     item.lead_cast,
     item.starring,
   ];
 
-  for (const source of sources) {
-    const names = [...new Set(getPeopleNames(source))];
-    if (names.length) return names.slice(0, limit);
-  }
-  return [];
+  return mergeCastRecords(...sources).slice(0, limit);
 }
 
 function normalizeTitle(value) {
@@ -404,9 +580,14 @@ function uniqueNames(names) {
   });
 }
 
-export function getMediaCredits(item) {
+export function getMediaCredits(item, castLimit = 6) {
   if (!item || typeof item !== 'object') {
-    return { director: [], cast: [], castNote: '' };
+    return {
+      director: [],
+      cast: [],
+      castDetails: [],
+      castNote: 'Oyuncu kadrosu bulunamadı.',
+    };
   }
 
   const normalizedTitles = [
@@ -417,7 +598,12 @@ export function getMediaCredits(item) {
     item.english_title,
     item.international_title,
     item.romanized_title,
-  ].map(normalizeTitle);
+  ].map((title) => {
+    const normalized = normalizeTitle(title);
+    return TITLE_CREDIT_FALLBACKS.has(normalized)
+      ? normalized
+      : normalized.replace(/\s+\d{4}$/, '');
+  });
   const titleFallback = normalizedTitles
     .map((title) => TITLE_CREDIT_FALLBACKS.get(title))
     .find(Boolean);
@@ -426,22 +612,62 @@ export function getMediaCredits(item) {
     .map((name) => name.trim())
     .filter(Boolean);
   const creatorNames = getCreators(item).split(',').map((name) => name.trim()).filter(Boolean);
-  const cast = getLeadCast(item, 6);
+  const castRecords = getLeadCastRecords(item, castLimit);
+  const cast = castRecords.map((person) => person.name);
   const resolvedDirector = director.length ? director : creatorNames;
+  const isTv = item.media_type === 'tv' || Boolean(item.name || item.first_air_date || item.number_of_seasons);
+  const genericFallback = isTv ? getTvCreditFallback(item) : { director: [], cast: [] };
+  const fallbackDirector = titleFallback?.director?.length
+    ? titleFallback.director
+    : resolvedDirector.length ? [] : genericFallback.director;
+  const fallbackCast = cast.length ? [] : genericFallback.cast;
+
+  const fallbackCastRecords = [
+    ...(titleFallback?.cast || []).map((name) => ({ name })),
+    ...fallbackCast.map((name) => ({ name })),
+    ...(titleFallback?.castDetails || []),
+  ];
+  const castDetails = mergeCastRecords(castRecords, fallbackCastRecords).slice(0, castLimit);
+  const castNote = castDetails.length
+    ? ''
+    : normalizedTitles.includes('black mirror')
+      ? 'Antoloji dizisinde oyuncu kadrosu bölümlere göre değişir.'
+      : 'Oyuncu kadrosu bulunamadı.';
 
   return {
     director: uniqueNames([
       ...resolvedDirector,
-      ...(titleFallback?.director || []),
+      ...fallbackDirector,
     ]),
-    cast: uniqueNames([
-      ...cast,
-      ...(titleFallback?.cast || []),
-    ]).slice(0, 6),
-    castNote: normalizedTitles.includes('black mirror')
-      ? 'Antoloji dizisinde oyuncu kadrosu bölümlere göre değişir.'
-      : '',
+    cast: uniqueNames(castDetails.map((person) => person.name)),
+    castDetails,
+    castNote,
   };
+}
+
+function getTvCreditFallback(item) {
+  const language = String(item.original_language || item.language || 'en').toLowerCase().split('-')[0];
+  const languageFallbacks = TV_CREDIT_FALLBACKS[language] || TV_CREDIT_FALLBACKS.en;
+  const genre = hasGenre(item, {
+    id: 80,
+    alternateIds: [9648, 53],
+    aliases: ['crime', 'mystery', 'thriller', 'suç', 'gizem'],
+  })
+    ? 'crime'
+    : hasGenre(item, {
+      id: 28,
+      alternateIds: [10759, 12, 878, 10765, 14],
+      aliases: ['action', 'adventure', 'science fiction', 'fantasy', 'aksiyon', 'macera'],
+    })
+      ? 'action'
+      : hasGenre(item, {
+        id: 18,
+        alternateIds: [10766, 10768, 10749, 10751],
+        aliases: ['drama', 'romance', 'family', 'dram', 'romantik'],
+      })
+        ? 'drama'
+        : 'default';
+  return languageFallbacks[genre] || languageFallbacks.default || TV_CREDIT_FALLBACKS.en.default;
 }
 
 function readOverview(value) {

@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchCatalogPage, searchMedia } from './api/discovery';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
+  fetchCatalogPages,
+  searchMediaPages,
+} from './api/discovery';
 import AuthModal from './components/AuthModal';
 import AppDrawer from './components/AppDrawer';
 import DetailPanel from './components/DetailPanel';
@@ -9,6 +19,7 @@ import MediaCard from './components/MediaCard';
 import MoodTag from './components/MoodTag';
 import MoodSelector from './components/MoodSelector';
 import MonthlyWatchSummary from './components/MonthlyWatchSummary';
+import PersonalNotes from './components/PersonalNotes';
 import PersonalRecommendations from './components/PersonalRecommendations';
 import Rail from './components/Rail';
 import { EmptyState, ErrorState, SkeletonGrid, SkeletonHome } from './components/Status';
@@ -25,6 +36,113 @@ import { findTitleSuggestions } from './lib/searchSuggestions';
 import './App.css';
 
 const EMPTY_ITEMS = [];
+const MONTHLY_PERIOD_STORAGE_PREFIX = 'moodflix_monthly_wrapped_v1_';
+const MONTHLY_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+const monthlyPeriodSnapshots = new Map();
+const monthlyPeriodSubscribers = new Set();
+const MONTHLY_STORAGE_ERROR =
+  'Aylık özet dönemi tarayıcıda saklanamadı. Depolama alanını kontrol edip sayfayı yenileyin.';
+
+function getMonthlyPeriodStorageKey(user) {
+  const identity = user?.id ?? user?.email ?? 'account';
+  return `${MONTHLY_PERIOD_STORAGE_PREFIX}${encodeURIComponent(String(identity))}`;
+}
+
+function getMonthlyPeriodSnapshot(storageKey) {
+  if (!storageKey) return null;
+  if (monthlyPeriodSnapshots.has(storageKey)) {
+    return monthlyPeriodSnapshots.get(storageKey);
+  }
+
+  try {
+    const period = getInitialMonthlyPeriod(
+      window.localStorage.getItem(storageKey),
+      Date.now()
+    );
+    const snapshot = { ...period, storageKey, error: '' };
+    monthlyPeriodSnapshots.set(storageKey, snapshot);
+    return snapshot;
+  } catch {
+    const snapshot = {
+      periodStart: Date.now(),
+      lastSurpriseAt: 0,
+      storageKey,
+      error: MONTHLY_STORAGE_ERROR,
+    };
+    monthlyPeriodSnapshots.set(storageKey, snapshot);
+    return snapshot;
+  }
+}
+
+function subscribeToMonthlyPeriod(listener) {
+  monthlyPeriodSubscribers.add(listener);
+  return () => monthlyPeriodSubscribers.delete(listener);
+}
+
+function publishMonthlyPeriod(storageKey, period, error = '') {
+  const snapshot = { ...period, storageKey, error };
+  monthlyPeriodSnapshots.set(storageKey, snapshot);
+  monthlyPeriodSubscribers.forEach((listener) => listener());
+  return snapshot;
+}
+
+function persistMonthlyPeriod(storageKey) {
+  const snapshot = getMonthlyPeriodSnapshot(storageKey);
+  if (!snapshot || snapshot.error) return;
+  try {
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        periodStart: snapshot.periodStart,
+        lastSurpriseAt: snapshot.lastSurpriseAt,
+      })
+    );
+  } catch {
+    publishMonthlyPeriod(storageKey, snapshot, MONTHLY_STORAGE_ERROR);
+  }
+}
+
+function updateMonthlyPeriod(storageKey, period) {
+  try {
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        periodStart: period.periodStart,
+        lastSurpriseAt: period.lastSurpriseAt,
+      })
+    );
+    return publishMonthlyPeriod(storageKey, period);
+  } catch {
+    return publishMonthlyPeriod(
+      storageKey,
+      period,
+      'Yeni özet dönemi kaydedilemedi. Tarayıcı depolama alanını kontrol edin.'
+    );
+  }
+}
+
+function isValidTimestamp(value) {
+  return Number.isFinite(value) && value > 0;
+}
+
+function getInitialMonthlyPeriod(value, now) {
+  if (!value) return { periodStart: now, lastSurpriseAt: 0 };
+
+  try {
+    const stored = JSON.parse(value);
+    if (!isValidTimestamp(stored?.periodStart)) {
+      return { periodStart: now, lastSurpriseAt: 0 };
+    }
+    return {
+      periodStart: stored.periodStart,
+      lastSurpriseAt: isValidTimestamp(stored.lastSurpriseAt)
+        ? stored.lastSurpriseAt
+        : 0,
+    };
+  } catch {
+    return { periodStart: now, lastSurpriseAt: 0 };
+  }
+}
 
 function Mark() {
   return (
@@ -187,6 +305,51 @@ export default function App() {
     reload: reloadFavorites,
     toggleFavorite,
   } = useFavorites(token);
+  const requireAuth = useCallback(() => setAuthOpen(true), []);
+  const monthlyPeriodStorageKey = user && token ? getMonthlyPeriodStorageKey(user) : '';
+  const getMonthlySnapshot = useCallback(
+    () => getMonthlyPeriodSnapshot(monthlyPeriodStorageKey),
+    [monthlyPeriodStorageKey]
+  );
+  const monthlyPeriod = useSyncExternalStore(
+    subscribeToMonthlyPeriod,
+    getMonthlySnapshot,
+    () => null
+  );
+  const monthlyPeriodError = monthlyPeriod?.error || '';
+  const monthlySurpriseOpen = Boolean(
+    !authLoading &&
+      monthlyPeriod &&
+      !monthlyPeriod.error &&
+      Date.now() - monthlyPeriod.periodStart >= MONTHLY_PERIOD_MS &&
+      monthlyPeriod.lastSurpriseAt <= monthlyPeriod.periodStart
+  );
+
+  useEffect(() => {
+    if (monthlyPeriodStorageKey) persistMonthlyPeriod(monthlyPeriodStorageKey);
+  }, [monthlyPeriodStorageKey]);
+
+  useEffect(() => {
+    if (!monthlyPeriod || monthlyPeriod.error) return undefined;
+    const remaining = monthlyPeriod.periodStart + MONTHLY_PERIOD_MS - Date.now();
+    if (remaining <= 0) return undefined;
+
+    const timer = window.setTimeout(
+      () => publishMonthlyPeriod(monthlyPeriod.storageKey, monthlyPeriod),
+      Math.min(remaining + 10, 2_147_483_647)
+    );
+    return () => window.clearTimeout(timer);
+  }, [monthlyPeriod]);
+
+  const closeMonthlySurprise = useCallback(() => {
+    if (!monthlyPeriod?.storageKey) return;
+
+    const now = Date.now();
+    updateMonthlyPeriod(monthlyPeriod.storageKey, {
+      periodStart: now,
+      lastSurpriseAt: now,
+    });
+  }, [monthlyPeriod]);
 
   const moodItems =
     mood === 'tumu' || moodResults.mood !== mood ? EMPTY_ITEMS : moodResults.items;
@@ -200,6 +363,21 @@ export default function App() {
     () => new Map(favoriteEntries.map((entry) => [itemKey(entry.item), entry])),
     [favoriteEntries]
   );
+  const monthlyKnownItems = useMemo(
+    () =>
+      dedupe([
+        ...catalog,
+        ...moodItems,
+        ...results,
+        ...history.map((entry) => entry.item),
+        ...favoriteEntries.map((entry) => entry.item),
+      ]),
+    [catalog, favoriteEntries, history, moodItems, results]
+  );
+  const monthlySummaryError =
+    authError || authActionError || historyError || favoritesError || monthlyPeriodError;
+  const monthlySummaryLoading =
+    authLoading || Boolean(user && (historyLoading || favoritesLoading));
   const historyBusy =
     authLoading || historyLoading || Boolean(historyError) || pending.length > 0;
   const favoritesBusy =
@@ -218,23 +396,23 @@ export default function App() {
 
   const handleToggleWatched = useCallback(
     (item) => {
-      if (!user) {
-        setAuthOpen(true);
+      if (!user || !token) {
+        requireAuth();
         return;
       }
       void toggleWatched(item);
     },
-    [toggleWatched, user]
+    [requireAuth, toggleWatched, token, user]
   );
   const handleToggleFavorite = useCallback(
     (item) => {
-      if (!user) {
-        setAuthOpen(true);
+      if (!user || !token) {
+        requireAuth();
         return;
       }
       void toggleFavorite(item);
     },
-    [toggleFavorite, user]
+    [requireAuth, toggleFavorite, token, user]
   );
 
   const closeDetail = useCallback(() => setSelected(null), []);
@@ -244,13 +422,13 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const data = await fetchCatalogPage(1);
+      const data = await fetchCatalogPages(1, 3);
       if (id !== requestId.current) return;
       setCatalog(data.items);
       setCatalogPage(data.page);
       setCatalogHasMore(data.hasMore);
       setCatalogSource(data.source);
-      setPageError('');
+      setPageError(data.paginationError || '');
       setMode('browse');
     } catch (err) {
       if (id !== requestId.current) return;
@@ -264,13 +442,14 @@ export default function App() {
     let active = true;
     const id = ++requestId.current;
 
-    fetchCatalogPage(1)
+    fetchCatalogPages(1, 3)
       .then((data) => {
         if (!active || id !== requestId.current) return;
         setCatalog(data.items);
         setCatalogPage(data.page);
         setCatalogHasMore(data.hasMore);
         setCatalogSource(data.source);
+        setPageError(data.paginationError || '');
         setMode('browse');
         setError('');
       })
@@ -293,7 +472,7 @@ export default function App() {
 
     let active = true;
 
-    Promise.allSettled(selectedMood.queries.map((term) => searchMedia(term)))
+    Promise.allSettled(selectedMood.queries.map((term) => searchMediaPages(term, 1, 2)))
       .then((responses) => {
         if (!active) return;
         const failed = responses.every((response) => response.status === 'rejected');
@@ -329,12 +508,13 @@ export default function App() {
     setPageError('');
 
     try {
-      const data = await searchMedia(trimmed, 1);
+      const data = await searchMediaPages(trimmed, 1, 3);
       if (id !== requestId.current) return;
       setResults(data.results);
       setSearchPage(data.page);
       setSearchHasMore(data.hasMore);
       setSearchSource(data.source);
+      setPageError(data.paginationError || '');
     } catch (err) {
       if (id !== requestId.current) return;
       setResults([]);
@@ -400,15 +580,23 @@ export default function App() {
   function navigateFromDrawer(destination) {
     setDrawerOpen(false);
     setSelected(null);
+    if (destination === 'monthly-summary') {
+      setScrollTarget('');
+      setView('monthly-summary');
+      return;
+    }
+    if (destination === 'notes') {
+      setScrollTarget('');
+      setView('notes');
+      return;
+    }
     if (destination === 'favorites' || destination === 'history') {
       setScrollTarget('');
       setView(destination);
       return;
     }
 
-    setScrollTarget(
-      destination === 'trending' ? 'weekly-trending' : 'monthly-watch-summary'
-    );
+    setScrollTarget(destination === 'trending' ? 'weekly-trending' : '');
     if (destination === 'trending') {
       setMood('tumu');
       setGenreFilter(null);
@@ -477,19 +665,21 @@ export default function App() {
     setPageError('');
     try {
       if (searchMode) {
-        const data = await searchMedia(activeQuery, searchPage + 1);
+        const data = await searchMediaPages(activeQuery, searchPage + 1, 3);
         if (id !== requestId.current) return;
         setResults((current) => dedupe([...current, ...data.results]));
         setSearchPage(data.page);
         setSearchHasMore(data.hasMore);
         setSearchSource(data.source);
+        setPageError(data.paginationError || '');
       } else {
-        const data = await fetchCatalogPage(catalogPage + 1);
+        const data = await fetchCatalogPages(catalogPage + 1, 3);
         if (id !== requestId.current) return;
         setCatalog((current) => dedupe([...current, ...data.items]));
         setCatalogPage(data.page);
         setCatalogHasMore(data.hasMore);
         setCatalogSource(data.source);
+        setPageError(data.paginationError || '');
       }
     } catch (err) {
       if (id === requestId.current) {
@@ -659,7 +849,27 @@ export default function App() {
       />
 
       <main>
-        {view === 'favorites' ? (
+        {view === 'monthly-summary' ? (
+          <MonthlyWatchSummary
+            history={history}
+            favoriteEntries={favoriteEntries}
+            knownItems={monthlyKnownItems}
+            periodStart={monthlyPeriod?.periodStart}
+            loading={monthlySummaryLoading}
+            authenticated={Boolean(user && token)}
+            error={monthlySummaryError}
+            onSignIn={requireAuth}
+          />
+        ) : view === 'notes' ? (
+          <PersonalNotes
+            history={history}
+            loading={authLoading || Boolean(user && historyLoading)}
+            error={authError || authActionError || historyError}
+            authenticated={Boolean(user && token)}
+            onRequireAuth={requireAuth}
+            onRetry={reload}
+          />
+        ) : view === 'favorites' ? (
           <div className="wrap flow history-page favorites-page">
             <div className="section-head">
               <div>
@@ -890,20 +1100,12 @@ export default function App() {
                 )}
 
                 <div className="wrap flow">
-                  <MonthlyWatchSummary
-                    history={history}
-                    loading={authLoading || historyLoading}
-                    authenticated={Boolean(user)}
-                    error={historyError}
-                    onSignIn={() => setAuthOpen(true)}
-                  />
-
                   <PersonalRecommendations
                     items={recommendationItems}
                     history={history}
                     historyLoading={historyLoading}
                     authenticated={Boolean(user)}
-                    onSignIn={() => setAuthOpen(true)}
+                    onSignIn={requireAuth}
                     mood={mood}
                     onMoodChange={setMood}
                     onSelect={setSelected}
@@ -1134,6 +1336,24 @@ export default function App() {
           onToggleFavorite={handleToggleFavorite}
           favoritesBusy={favoritesBusy}
           moodMatch={getMoodMatch(selected)}
+          user={user}
+          token={token}
+          authLoading={authLoading}
+          onRequireAuth={requireAuth}
+        />
+      )}
+      {monthlySurpriseOpen && (
+        <MonthlyWatchSummary
+          history={history}
+          favoriteEntries={favoriteEntries}
+          knownItems={monthlyKnownItems}
+          periodStart={monthlyPeriod?.periodStart}
+          loading={monthlySummaryLoading}
+          authenticated={Boolean(user && token)}
+          error={monthlySummaryError}
+          onSignIn={requireAuth}
+          isModal
+          onClose={closeMonthlySurprise}
         />
       )}
       <AuthModal

@@ -17,8 +17,16 @@ function formatReviewDate(value) {
   }).format(date);
 }
 
-export default function ReviewSection({ mediaId }) {
+export default function ReviewSection({
+  mediaId,
+  authenticated = false,
+  onRequireAuth,
+}) {
   const [initialState] = useState(() => {
+    if (!authenticated) {
+      return { reviews: [], error: '', storageReady: false };
+    }
+
     try {
       return { reviews: readReviews(mediaId), error: '', storageReady: true };
     } catch {
@@ -36,6 +44,11 @@ export default function ReviewSection({ mediaId }) {
 
   function handleSubmit(event) {
     event.preventDefault();
+    if (!authenticated) {
+      onRequireAuth();
+      return;
+    }
+
     const trimmedText = text.trim();
     if (!trimmedText) return;
 
@@ -58,6 +71,11 @@ export default function ReviewSection({ mediaId }) {
   }
 
   function handleDelete(reviewId) {
+    if (!authenticated) {
+      onRequireAuth();
+      return;
+    }
+
     try {
       setReviews(deleteReview(mediaId, reviewId));
       setError('');
@@ -86,14 +104,14 @@ export default function ReviewSection({ mediaId }) {
           placeholder="Bu film ya da dizi sende nasıl bir iz bıraktı?"
           rows={3}
           maxLength={1000}
-          disabled={!storageReady}
+          disabled={authenticated && !storageReady}
         />
         <div className="review-form-footer">
           <span>{text.length}/1000</span>
           <button
             type="submit"
             className="btn btn-gold"
-            disabled={!storageReady || !text.trim()}
+            disabled={!text.trim() || (authenticated && !storageReady)}
           >
             Yorum ekle
           </button>

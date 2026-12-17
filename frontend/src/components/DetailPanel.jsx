@@ -14,21 +14,34 @@ import FavoriteButton from './FavoriteButton';
 import WatchButton from './WatchButton';
 import GenreTags from './GenreTags';
 import MediaCredits from './MediaCredits';
+import MediaRating from './MediaRating';
 import {
   getCreators,
   getDisplayTitle,
   getGenreNames,
   getMediaOverview,
   getProducer,
+  getVerifiedTrailerId,
 } from '../lib/mediaMetadata';
 import ReviewSection from './ReviewSection';
 
 function getTrailerId(item) {
-  const trailer = (Array.isArray(item.videos?.results) ? item.videos.results : [])
-    .filter((video) => video?.site === 'YouTube' && video.type === 'Trailer' && video.key)
-    .sort((first, second) => Number(Boolean(second.official)) - Number(Boolean(first.official)))
-    .find((video) => /^[\w-]{11}$/.test(video.key));
-  if (trailer) return trailer.key;
+  const videos = Array.isArray(item.videos?.results) ? item.videos.results : [];
+  for (const type of ['Trailer', 'Teaser']) {
+    const video = videos
+      .filter(
+        (candidate) =>
+          candidate?.site === 'YouTube' &&
+          candidate.type === type &&
+          /^[\w-]{11}$/.test(candidate.key || '')
+      )
+      .sort((first, second) => Number(Boolean(second.official)) - Number(Boolean(first.official)))
+      .find(Boolean);
+    if (video) return video.key;
+  }
+
+  const verifiedTrailerId = getVerifiedTrailerId(item);
+  if (/^[\w-]{11}$/.test(verifiedTrailerId)) return verifiedTrailerId;
 
   const candidates = [
     item.trailerKey,
@@ -36,6 +49,11 @@ function getTrailerId(item) {
     item.youtubeId,
     item.youtube_id,
     item.youtube_key,
+    item.youtubeUrl,
+    item.youtube_url,
+    item.videoUrl,
+    item.video_url,
+    item.trailer,
     item.trailerUrl,
     item.trailer_url,
   ];
@@ -69,10 +87,21 @@ export default function DetailPanel({
   onToggleFavorite,
   favoritesBusy,
   moodMatch,
+  user,
+  token,
+  authLoading = false,
+  onRequireAuth,
 }) {
   const closeRef = useRef(null);
   const [failedSrc, setFailedSrc] = useState('');
-  const itemKey = `${item.media_type || 'media'}:${item.id ?? ''}`;
+  const [failedTrailerThumbnail, setFailedTrailerThumbnail] = useState('');
+  const mediaType =
+    item.media_type ||
+    item.type ||
+    (item.name && !item.title ? 'tv' : 'movie');
+  const mediaId = item.tmdbId ?? item.tmdb_id ?? item.id ?? '';
+  const itemKey = `${mediaType}:${mediaId}`;
+  const authenticated = Boolean(user && token);
   const [detailState, setDetailState] = useState({
     key: '',
     item: null,
@@ -94,12 +123,22 @@ export default function DetailPanel({
     : '';
   const runtime = getRuntime(currentDetail);
   const trailerId = getTrailerId(currentDetail);
-  const trailerEmbedUrl = trailerId
-    ? `https://www.youtube.com/embed/${trailerId}`
-    : '';
+  const trailerSearchQuery = [title, year, 'fragman'].filter(Boolean).join(' ');
   const trailerWatchUrl = trailerId
     ? `https://www.youtube.com/watch?v=${trailerId}`
+    : `https://www.youtube.com/results?search_query=${encodeURIComponent(trailerSearchQuery)}`;
+  const videoThumbnail = trailerId
+    ? `https://img.youtube.com/vi/${trailerId}/hqdefault.jpg`
     : '';
+  const fallbackTrailerThumbnail = currentDetail.backdrop_path
+    ? `${IMAGE.backdrop}${currentDetail.backdrop_path}`
+    : currentDetail.poster_path
+      ? `${IMAGE.poster}${currentDetail.poster_path}`
+      : '';
+  const trailerThumbnail =
+    videoThumbnail && failedTrailerThumbnail !== videoThumbnail
+      ? videoThumbnail
+      : fallbackTrailerThumbnail;
   const backdrop = currentDetail.backdrop_path ? `${IMAGE.backdrop}${currentDetail.backdrop_path}` : '';
   const showBackdrop = backdrop && failedSrc !== backdrop;
 
@@ -218,51 +257,127 @@ export default function DetailPanel({
               <GenreTags item={currentDetail} limit={8} />
             </section>
           )}
-          <MediaCredits item={currentDetail} />
-          {trailerId && (
-            <section className="trailer-section" aria-label="Fragman">
-              <h3>Fragman</h3>
-              <div className="trailer-frame">
-                <iframe
-                  src={trailerEmbedUrl}
-                  title={`${title} fragmanı`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  referrerPolicy="strict-origin-when-cross-origin"
-                  allowFullScreen
-                />
-              </div>
-              <a
-                className="trailer-watch-link"
-                href={trailerWatchUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                YouTube'da izle
-              </a>
-            </section>
-          )}
           <section className="drawer-overview" aria-labelledby="detail-overview-title">
             <h3 id="detail-overview-title">Konu</h3>
             <p>{overview}</p>
           </section>
-          <ReviewSection key={item.id} mediaId={item.id} />
+          <MediaCredits item={currentDetail} castLimit={15} />
+          <section className="trailer-section" aria-label="Fragman">
+            <h3>Fragman</h3>
+            <a
+              className="trailer-frame"
+              href={trailerWatchUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${title} fragmanını YouTube'da izle`}
+              style={{ display: 'block', position: 'relative', aspectRatio: '16 / 9' }}
+            >
+              {trailerThumbnail && failedTrailerThumbnail !== trailerThumbnail ? (
+                <img
+                  src={trailerThumbnail}
+                  alt={`${title} fragman küçük resmi`}
+                  onError={() => setFailedTrailerThumbnail(trailerThumbnail)}
+                  style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    display: 'grid',
+                    width: '100%',
+                    height: '100%',
+                    placeItems: 'center',
+                    color: 'var(--text)',
+                    textAlign: 'center',
+                    padding: '16px',
+                  }}
+                >
+                  {title}
+                </div>
+              )}
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  top: '50%',
+                  left: '50%',
+                  display: 'grid',
+                  width: '64px',
+                  height: '64px',
+                  placeItems: 'center',
+                  transform: 'translate(-50%, -50%)',
+                  borderRadius: '50%',
+                  background: 'rgba(229, 9, 20, 0.94)',
+                  color: '#fff',
+                  fontSize: '30px',
+                  lineHeight: 1,
+                  boxShadow: '0 6px 24px rgba(0, 0, 0, 0.45)',
+                }}
+              >
+                ▶
+              </span>
+            </a>
+          </section>
+          {(authenticated || !authLoading) && (
+            <MediaRating
+              key={`${itemKey}:${user?.id || 'guest'}`}
+              mediaKey={itemKey}
+              authenticated={authenticated}
+              onRequireAuth={onRequireAuth}
+            />
+          )}
+          {(authenticated || !authLoading) && (
+            <ReviewSection
+              key={`${item.id}:${user?.id || 'guest'}`}
+              mediaId={item.id ?? item.tmdbId ?? item.tmdb_id}
+              authenticated={authenticated}
+              onRequireAuth={onRequireAuth}
+            />
+          )}
           {(onToggleWatched || onToggleFavorite) && (
             <div className="drawer-actions detail-actions">
               {onToggleWatched && (
                 <WatchButton
                   watched={Boolean(watchEntry)}
-                  disabled={historyBusy}
-                  onClick={() => onToggleWatched(item)}
+                  disabled={historyBusy || authLoading}
+                  onClick={() => {
+                    if (!authenticated) {
+                      onRequireAuth();
+                      return;
+                    }
+                    onToggleWatched(item);
+                  }}
                 />
               )}
               {onToggleFavorite && (
                 <FavoriteButton
                   favorite={Boolean(favoriteEntry)}
-                  disabled={favoritesBusy}
-                  onClick={() => onToggleFavorite(item)}
+                  disabled={favoritesBusy || authLoading}
+                  onClick={() => {
+                    if (!authenticated) {
+                      onRequireAuth();
+                      return;
+                    }
+                    onToggleFavorite(item);
+                  }}
                 />
               )}
             </div>
+          )}
+          {!authenticated && !authLoading && (
+            <section className="detail-sign-in" aria-label="Giriş yap">
+              <p>
+                Puan vermek, yorum yapmak, favorilere eklemek ve izledim listesine kaydetmek için
+                giriş yapmalısınız.
+              </p>
+              <button
+                type="button"
+                className="btn btn-red auth-cta"
+                onClick={onRequireAuth}
+              >
+                Giriş Yap
+              </button>
+            </section>
           )}
         </div>
       </section>

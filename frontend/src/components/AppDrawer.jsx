@@ -4,7 +4,8 @@ const NAV_ITEMS = [
   { id: 'trending', label: 'Bu Haftanın Trendi', icon: 'M4 16l5-5 4 3 7-8M14 6h6v6' },
   { id: 'favorites', label: 'Favoriler', icon: 'M20.8 8.7c0 5.2-8.8 10-8.8 10s-8.8-4.8-8.8-10A4.7 4.7 0 0 1 12 6.4a4.7 4.7 0 0 1 8.8 2.3Z' },
   { id: 'history', label: 'İzleme Geçmişi', icon: 'M12 7v5l3 2M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5' },
-  { id: 'monthly-summary', label: 'Aylık Özet', icon: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5' },
+  { id: 'monthly-summary', label: 'Aylık Özetim', icon: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5' },
+  { id: 'notes', label: 'Kendime Notlar', icon: 'M5 4h10l4 4v12H5zM15 4v5h5M8 13h8M8 17h5' },
 ];
 
 export default function AppDrawer({
