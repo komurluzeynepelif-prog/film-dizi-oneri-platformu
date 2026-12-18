@@ -2,7 +2,19 @@ import { useRef } from 'react';
 import MediaCard from './MediaCard';
 import { itemKey } from '../lib/media';
 
-export default function Rail({ items, onSelect, label, size = 'regular' }) {
+export default function Rail({
+  items,
+  onSelect,
+  label,
+  size = 'regular',
+  watchedItems,
+  onToggleWatched,
+  historyBusy,
+  favoriteItems,
+  onToggleFavorite,
+  favoritesBusy,
+  getMatchNote,
+}) {
   const scrollerRef = useRef(null);
 
   function scroll(direction) {
@@ -32,6 +44,13 @@ export default function Rail({ items, onSelect, label, size = 'regular' }) {
             item={item}
             layout="rail"
             onSelect={onSelect}
+            watchEntry={watchedItems?.get(itemKey(item))}
+            onToggleWatched={onToggleWatched}
+            historyBusy={historyBusy}
+            favoriteEntry={favoriteItems?.get(itemKey(item))}
+            onToggleFavorite={onToggleFavorite}
+            favoritesBusy={favoritesBusy}
+            matchNote={getMatchNote?.(item)}
           />
         ))}
       </div>

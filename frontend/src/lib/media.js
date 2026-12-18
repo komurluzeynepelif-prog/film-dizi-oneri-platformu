@@ -10,16 +10,21 @@ export function normalizeList(list) {
 
 export function normalizeItem(item) {
   if (!item || typeof item !== 'object') return null;
-  if (item.media_type === 'person') return null;
+  if (item.media_type === 'person' || item.type === 'person') return null;
 
+  const declaredType = String(item.media_type || item.type || '').toLowerCase();
   let mediaType = item.media_type;
+  if (['tv', 'series', 'show'].includes(declaredType)) mediaType = 'tv';
+  if (['movie', 'film'].includes(declaredType)) mediaType = 'movie';
   if (mediaType !== 'movie' && mediaType !== 'tv') {
     if (item.name && !item.title) mediaType = 'tv';
     else if (item.title || item.release_date) mediaType = 'movie';
     else return null;
   }
 
-  return { ...item, media_type: mediaType };
+  const hasId = item.id != null && String(item.id).trim() !== '';
+  const id = hasId ? item.id : item.tmdbId ?? item.tmdb_id;
+  return { ...item, ...(id != null ? { id } : {}), media_type: mediaType };
 }
 
 export function getTitle(item) {
@@ -71,5 +76,19 @@ export function getInitials(title) {
 }
 
 export function itemKey(item, index) {
-  return `${item.media_type || 'media'}-${item.id ?? index}`;
+  return `${item.media_type || 'media'}-${item.id ?? item.tmdbId ?? item.tmdb_id ?? index}`;
+}
+
+export function dedupe(items) {
+  const seen = new Set();
+  return items.filter((item, index) => {
+    const type = item?.media_type || 'media';
+    const identities = [item?.id, item?.tmdbId, item?.tmdb_id]
+      .filter((identity) => identity != null && String(identity).trim())
+      .map((identity) => `${type}-${String(identity).trim()}`);
+    if (!identities.length) identities.push(`${type}-${index}`);
+    if (identities.some((identity) => seen.has(identity))) return false;
+    identities.forEach((identity) => seen.add(identity));
+    return true;
+  });
 }

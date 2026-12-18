@@ -4,7 +4,7 @@
   --muted: #b1a89c;
   --faint: #7d756b;
   --line: rgba(246, 241, 231, 0.12);
-  --gold: #e4b15a;
+  --gold: #E50914;
   --serif: 'Fraunces', 'Times New Roman', serif;
   --sans: 'Outfit', 'Segoe UI', sans-serif;
   color-scheme: dark;
@@ -30,7 +30,7 @@ body {
   margin: 0;
   min-height: 100svh;
   background:
-    radial-gradient(1100px 480px at 8% -10%, rgba(228, 177, 90, 0.09), transparent 55%),
+    radial-gradient(1100px 480px at 8% -10%, rgba(229, 9, 20, 0.09), transparent 55%),
     radial-gradient(900px 420px at 100% 0%, rgba(92, 122, 176, 0.1), transparent 50%),
     var(--bg);
   color: var(--text);
@@ -65,7 +65,7 @@ p {
 }
 
 ::selection {
-  background: rgba(228, 177, 90, 0.35);
+  background: rgba(229, 9, 20, 0.35);
 }
 
 @media (prefers-reduced-motion: reduce) {

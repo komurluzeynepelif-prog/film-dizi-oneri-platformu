@@ -1,4 +1,3 @@
-const tmdb = require('./tmdb');
 const movieCacheRepo = require('../repositories/movieCacheRepository');
 
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
