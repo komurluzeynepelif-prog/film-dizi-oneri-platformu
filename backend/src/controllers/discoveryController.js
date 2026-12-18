@@ -13,8 +13,18 @@ async function health(req, res) {
 // Haftalık trend listesini döndürür
 async function getTrending(req, res, next) {
   try {
-    const items = await tmdb.getTrending();
-    res.json({ items });
+    const data = await tmdb.getTrending();
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getCatalog(req, res, next) {
+  try {
+    const page = Math.min(500, Math.max(1, Math.floor(Number(req.query.page) || 1)));
+    const data = await tmdb.getCatalogPage(page);
+    res.json(data);
   } catch (err) {
     next(err);
   }
@@ -40,8 +50,8 @@ async function search(req, res, next) {
     }
 
     const page = Math.max(1, Number(req.query.page) || 1);
-    const results = await tmdb.searchMulti(q, page);
-    res.json({ query: q, page, results });
+    const data = await tmdb.searchMulti(q, page);
+    res.json({ query: q, ...data });
   } catch (err) {
     next(err);
   }
@@ -66,6 +76,7 @@ async function getMovieById(req, res, next) {
 module.exports = {
   health,
   getTrending,
+  getCatalog,
   getPopular,
   search,
   getMovieById,

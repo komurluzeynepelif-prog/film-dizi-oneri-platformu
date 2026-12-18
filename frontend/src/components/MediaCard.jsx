@@ -1,31 +1,80 @@
 import Poster from './Poster';
+import MoodTag from './MoodTag';
 import { getRating, getTitle, getTypeLabel, getYear, scoreTone } from '../lib/media';
+import FavoriteButton from './FavoriteButton';
+import WatchButton from './WatchButton';
 
-export default function MediaCard({ item, onSelect, layout = 'rail' }) {
+export default function MediaCard({
+  item,
+  onSelect,
+  layout = 'rail',
+  watchEntry = null,
+  onToggleWatched,
+  historyBusy = false,
+  favoriteEntry = null,
+  onToggleFavorite,
+  favoritesBusy = false,
+  matchNote = '',
+  moodMatch = null,
+}) {
   const title = getTitle(item);
   const year = getYear(item);
   const rating = getRating(item);
   const type = getTypeLabel(item);
   const overview = item.overview?.trim() || 'Özet bilgisi bulunmuyor.';
+  const watchButton = onToggleWatched && (
+    <WatchButton
+      watched={Boolean(watchEntry)}
+      disabled={historyBusy}
+      compact={layout !== 'feed'}
+      onClick={() => onToggleWatched(item)}
+    />
+  );
+  const favoriteButton = onToggleFavorite && (
+    <FavoriteButton
+      favorite={Boolean(favoriteEntry)}
+      disabled={favoritesBusy}
+      compact
+      onClick={() => onToggleFavorite(item)}
+    />
+  );
 
   if (layout === 'feed') {
     return (
-      <button type="button" className="feed-card" onClick={() => onSelect(item)}>
-        <div className="feed-poster">
-          <Poster path={item.poster_path} title={title} />
-        </div>
-        <div className="feed-copy">
-          <div className="meta-row">
-            <span className="badge">{type}</span>
-            {year && <span>{year}</span>}
-            {rating && (
-              <span className={`badge badge-score ${scoreTone(rating)}`}>{rating}</span>
-            )}
+      <div className="feed-entry">
+        <button type="button" className="feed-card" onClick={() => onSelect(item)}>
+          <div className="feed-poster">
+            <Poster path={item.poster_path} title={title} />
           </div>
-          <h3>{title}</h3>
-          <p>{overview}</p>
-        </div>
-      </button>
+          <div className="feed-copy">
+            <div className="meta-row">
+              <span className="badge">{type}</span>
+              {year && <span>{year}</span>}
+              {rating && (
+                <span className={`badge badge-score ${scoreTone(rating)}`}>{rating}</span>
+              )}
+            </div>
+            <h3>{title}</h3>
+            <p>{overview}</p>
+            <MoodTag mood={moodMatch} />
+            {matchNote && <span className="match-note">{matchNote}</span>}
+          </div>
+        </button>
+        {watchButton && (
+          <div className="feed-actions">
+            {watchEntry?.watchedAt && (
+              <time dateTime={watchEntry.watchedAt}>
+                {new Date(watchEntry.watchedAt).toLocaleDateString('tr-TR')}
+              </time>
+            )}
+            {watchButton}
+            {favoriteButton}
+          </div>
+        )}
+        {!watchButton && favoriteButton && (
+          <div className="feed-actions">{favoriteButton}</div>
+        )}
+      </div>
     );
   }
 
@@ -44,8 +93,12 @@ export default function MediaCard({ item, onSelect, layout = 'rail' }) {
         <div className="card-copy">
           <h3>{title}</h3>
           <p>{year || 'Tarih yok'}</p>
+          <MoodTag mood={moodMatch} />
+          {matchNote && <span className="match-note">{matchNote}</span>}
         </div>
       </button>
+      {watchButton && <div className="card-watch-action">{watchButton}</div>}
+      {favoriteButton && <div className="card-favorite-action">{favoriteButton}</div>}
     </article>
   );
 }

@@ -73,3 +73,13 @@ export function getInitials(title) {
 export function itemKey(item, index) {
   return `${item.media_type || 'media'}-${item.id ?? index}`;
 }
+
+export function dedupe(items) {
+  const seen = new Set();
+  return items.filter((item) => {
+    const key = itemKey(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

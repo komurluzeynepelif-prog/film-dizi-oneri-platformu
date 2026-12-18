@@ -1,3 +1,5 @@
+const { matchesSearchText } = require('../utils/searchText');
+
 // Şimdilik Supabase bağlı olmadığı için verileri geçici hafızada tutuyoruz
 const memoryCache = new Map();
 
@@ -9,6 +11,12 @@ function getCacheMode() {
 async function findByTmdbId(tmdbId) {
   const id = Number(tmdbId);
   return memoryCache.get(id) || null;
+}
+
+async function searchByTitle(query) {
+  return [...memoryCache.values()].filter((movie) =>
+    matchesSearchText(movie.title, query)
+  );
 }
 
 // Filmi geçici hafızaya kaydeder veya günceller
@@ -31,5 +39,6 @@ async function upsertMovie(movie) {
 module.exports = {
   getCacheMode,
   findByTmdbId,
+  searchByTitle,
   upsertMovie,
 };

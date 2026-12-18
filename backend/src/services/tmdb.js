@@ -1,4 +1,14 @@
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
+const { getFallbackCatalogPage, searchFallbackCatalog } = require('../data/fallbackCatalog');
+const movieCacheRepo = require('../repositories/movieCacheRepository');
+const { getSearchQueryVariants } = require('../utils/searchText');
+
+const SEARCH_PAGE_SIZE = 20;
+
+function normalizePage(page) {
+  const parsedPage = Number.parseInt(page, 10);
+  return Math.min(500, Math.max(1, Number.isNaN(parsedPage) ? 1 : parsedPage));
+}
 
 // .env dosyasındaki TMDB_API_KEY anahtarını alır
 function getApiKey() {
@@ -12,7 +22,7 @@ function getApiKey() {
 // TMDB'ye genel istek atan yardımcı fonksiyon
 async function fetchFromTmdb(endpoint, params = {}) {
   const url = new URL(`${TMDB_BASE_URL}${endpoint}`);
-  url.searchParams.set('api_key', getApiKey());
+  url.searchParams.set('api_key', getApiKey().trim());
   url.searchParams.set('language', 'tr-TR');
 
   for (const [key, value] of Object.entries(params)) {
@@ -30,28 +40,152 @@ async function fetchFromTmdb(endpoint, params = {}) {
 
 // Haftanın trend filmlerini/dizilerini getirir
 async function getTrending() {
-  const data = await fetchFromTmdb('/trending/all/week');
-  return data.results || [];
+  try {
+    const data = await fetchFromTmdb('/trending/all/week');
+    return { items: data.results || [], source: 'tmdb' };
+  } catch {
+    return { ...getFallbackCatalogPage(), source: 'fallback' };
+  }
 }
 
-// Popüler filmleri getirir
 async function getPopular(page = 1) {
   const data = await fetchFromTmdb('/movie/popular', { page });
   return data.results || [];
 }
 
 // Arama kutusuna yazılan kelimeye göre film/dizi arar
-async function searchMulti(query, page = 1) {
-  const data = await fetchFromTmdb('/search/multi', {
-    query,
-    page,
-    include_adult: false,
+async function getCatalogPage(page = 1) {
+  const currentPage = normalizePage(page);
+  const feeds = [
+    { type: 'movie', endpoint: '/discover/movie' },
+    { type: 'tv', endpoint: '/discover/tv' },
+  ];
+
+  try {
+    const responses = await Promise.allSettled(
+      feeds.map(({ endpoint }) =>
+        fetchFromTmdb(endpoint, {
+          page: currentPage,
+          sort_by: 'popularity.desc',
+          include_adult: false,
+        })
+      )
+    );
+    const succeeded = responses.flatMap((response, index) =>
+      response.status === 'fulfilled'
+        ? [{ ...response.value, type: feeds[index].type }]
+        : []
+    );
+    if (!succeeded.length) {
+      const failure = responses.find((response) => response.status === 'rejected');
+      throw failure?.reason || new Error('TMDB katalog verisi alınamadı.');
+    }
+
+    const items = succeeded.flatMap(({ results, type }) =>
+      (Array.isArray(results) ? results : []).map((item) => ({
+        ...item,
+        media_type: type,
+      }))
+    ).sort((first, second) => (Number(second.popularity) || 0) - (Number(first.popularity) || 0));
+    const totalPages = Math.max(...succeeded.map((data) => Number(data.total_pages) || 1));
+    return {
+      items,
+      page: currentPage,
+      totalPages,
+      hasMore: currentPage < totalPages,
+      source: succeeded.length === feeds.length ? 'tmdb' : 'partial',
+    };
+  } catch {
+    return getFallbackCatalogPage(currentPage);
+  }
+}
+
+function toCachedSearchItem(movie) {
+  const mediaType = movie.type === 'tv' ? 'tv' : 'movie';
+  const year = Number(movie.release_year);
+  const genreIds = Array.isArray(movie.genres)
+    ? movie.genres
+        .map((genre) => Number(typeof genre === 'object' ? genre?.id : genre))
+        .filter(Number.isInteger)
+    : [];
+  const item = {
+    id: movie.tmdb_id,
+    media_type: mediaType,
+    genre_ids: genreIds,
+    poster_path: movie.poster_path,
+    overview: '',
+  };
+
+  if (mediaType === 'tv') item.name = movie.title;
+  else item.title = movie.title;
+  if (Number.isInteger(year) && year > 0) {
+    item[mediaType === 'tv' ? 'first_air_date' : 'release_date'] = `${year}-01-01`;
+  }
+  return item;
+}
+
+function uniqueSearchResults(items) {
+  const seen = new Set();
+  return items.filter((item) => {
+    const key = `${item.media_type || 'media'}-${item.id ?? item.title ?? item.name}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
-  return data.results || [];
+}
+
+async function getCachedSearchItems(query) {
+  const cachedMovies = await movieCacheRepo.searchByTitle(query);
+  return cachedMovies.map(toCachedSearchItem);
+}
+
+async function searchMulti(query, page = 1) {
+  const currentPage = normalizePage(page);
+  try {
+    const queries = getSearchQueryVariants(query);
+    const responses = await Promise.allSettled(
+      queries.map((searchQuery) =>
+        fetchFromTmdb('/search/multi', {
+          query: searchQuery,
+          page: currentPage,
+          include_adult: false,
+        })
+      )
+    );
+    const succeeded = responses.filter((response) => response.status === 'fulfilled');
+    if (!succeeded.length) {
+      const failure = responses.find((response) => response.status === 'rejected');
+      throw failure?.reason || new Error('TMDb arama verisi alınamadı.');
+    }
+
+    const cachedItems =
+      currentPage === 1 ? await getCachedSearchItems(query) : [];
+    const results = uniqueSearchResults([
+      ...succeeded.flatMap((response) =>
+        Array.isArray(response.value.results) ? response.value.results : []
+      ),
+      ...cachedItems,
+    ]);
+    const totalPages = Math.max(
+      1,
+      ...succeeded.map((response) => Number(response.value.total_pages) || 1)
+    );
+    return {
+      results,
+      page: currentPage,
+      totalPages,
+      hasMore: currentPage < totalPages,
+      source: succeeded.length === queries.length ? 'tmdb' : 'partial',
+    };
+  } catch {
+    const cachedItems = await getCachedSearchItems(query);
+    return searchFallbackCatalog(query, currentPage, SEARCH_PAGE_SIZE, cachedItems);
+  }
 }
 
 module.exports = {
   getTrending,
   getPopular,
+  getCatalogPage,
   searchMulti,
 };
