@@ -1,8 +1,14 @@
 const pool = require('../config/db');
 
 const LIST_CONFIG = {
-  watched: { dateKey: 'watchedAt', savedAt: 'COALESCE(li.watched_at, li.created_at)' },
-  favorite: { dateKey: 'favoritedAt', savedAt: 'li.created_at' },
+  watched: {
+    dateKey: 'watchedAt',
+    savedAt: 'COALESCE(li.watched_at, li.created_at)',
+  },
+  favorite: {
+    dateKey: 'favoritedAt',
+    savedAt: 'li.created_at',
+  },
 };
 
 function parseItem(value) {
@@ -16,11 +22,15 @@ function parseItem(value) {
   const genres = value.genre_ids === undefined ? [] : value.genre_ids;
   const posterPath = value.poster_path ?? null;
 
-  if (!Number.isInteger(id) || id <= 0) return { error: 'Gecersiz TMDB ID.' };
+  if (!Number.isInteger(id) || id <= 0) {
+    return { error: 'Gecersiz TMDB ID.' };
+  }
   if (mediaType !== 'movie' && mediaType !== 'tv') {
     return { error: 'Gecersiz yapim turu.' };
   }
-  if (!title || title.length > 255) return { error: 'Yapim basligi gecersiz.' };
+  if (!title || title.length > 255) {
+    return { error: 'Yapim basligi gecersiz.' };
+  }
   if (
     !Array.isArray(genres) ||
     genres.length > 100 ||
@@ -32,7 +42,7 @@ function parseItem(value) {
     posterPath !== null &&
     (typeof posterPath !== 'string' || posterPath.length > 2048)
   ) {
-    return { error: 'Afiş yolu gecersiz.' };
+    return { error: 'Afis yolu gecersiz.' };
   }
 
   const rawDate = value.release_date || value.first_air_date || '';
@@ -59,6 +69,7 @@ function toListEntry(row, dateKey) {
     .map((genre) => (typeof genre === 'number' ? genre : Number(genre?.id)))
     .filter((id) => Number.isInteger(id) && id > 0);
   const year = row.release_year ? String(row.release_year) : '';
+
   const item = {
     id: row.tmdb_id,
     media_type: mediaType,
@@ -82,36 +93,50 @@ function toListEntry(row, dateKey) {
 
 function createUserListController(listType) {
   const config = LIST_CONFIG[listType];
-  if (!config) throw new Error('Bilinmeyen kullanıcı listesi türü.');
+  if (!config) {
+    throw new Error('Bilinmeyen kullanici listesi turu.');
+  }
 
   async function getItems(req, res) {
+    if (!req.user?.id) {
+      return res.status(401).json({ message: 'Yetkisiz erisim.' });
+    }
+
     try {
       const result = await pool.query(
         `SELECT m.tmdb_id, m.title, m.type, m.genres, m.poster_path, m.release_year,
                 ${config.savedAt} AS saved_at
          FROM list_items li
          JOIN movies_cache m ON m.tmdb_id = li.tmdb_id
-         WHERE li.user_id = $1 AND li.list_type = $2
+         WHERE li.user_id = $1 AND li.list_type = $2::text
          ORDER BY saved_at DESC`,
         [req.user.id, listType]
       );
+
       return res.status(200).json({
         items: result.rows.map((row) => toListEntry(row, config.dateKey)),
       });
     } catch (error) {
-      console.error(`${listType} listesi yukleme hatasi:`, error);
-      return res.status(500).json({ message: 'Kullanıcı listesi yüklenemedi.' });
+      console.error(`[${listType}] getItems hatasi:`, error.code || '', error.message);
+      return res.status(500).json({ message: 'Kullanici listesi yuklenemedi.' });
     }
   }
 
   async function addItem(req, res) {
+    if (!req.user?.id) {
+      return res.status(401).json({ message: 'Yetkisiz erisim.' });
+    }
+
     const parsed = parseItem(req.body?.item);
-    if (parsed.error) return res.status(400).json({ message: parsed.error });
+    if (parsed.error) {
+      return res.status(400).json({ message: parsed.error });
+    }
 
     let client;
     try {
       client = await pool.connect();
       await client.query('BEGIN');
+
       await client.query(
         `INSERT INTO movies_cache (tmdb_id, title, type, genres, poster_path, release_year)
          VALUES ($1, $2, $3, $4::jsonb, $5, $6)
@@ -125,15 +150,22 @@ function createUserListController(listType) {
           parsed.item.releaseYear,
         ]
       );
+
+      const watchedAtValue = listType === 'watched' ? new Date().toISOString() : null;
+
       await client.query(
         `INSERT INTO list_items (user_id, tmdb_id, list_type, watched_at)
-         VALUES ($1, $2, $3, CASE WHEN $3 = 'watched' THEN CURRENT_TIMESTAMP ELSE NULL END)
+         VALUES ($1, $2, $3::text, $4::timestamptz)
          ON CONFLICT (user_id, tmdb_id, list_type)
          DO UPDATE SET
-           watched_at = CASE WHEN $3 = 'watched' THEN CURRENT_TIMESTAMP ELSE list_items.watched_at END,
-           created_at = CASE WHEN $3 = 'favorite' THEN CURRENT_TIMESTAMP ELSE list_items.created_at END`,
-        [req.user.id, parsed.item.id, listType]
+           watched_at = COALESCE($4::timestamptz, list_items.watched_at),
+           created_at = CASE
+             WHEN list_items.list_type = 'favorite' THEN CURRENT_TIMESTAMP
+             ELSE list_items.created_at
+           END`,
+        [req.user.id, parsed.item.id, listType, watchedAtValue]
       );
+
       await client.query('COMMIT');
       return res.status(200).json({ saved: true });
     } catch (error) {
@@ -141,17 +173,21 @@ function createUserListController(listType) {
         try {
           await client.query('ROLLBACK');
         } catch (rollbackError) {
-          console.error('Kullanıcı listesi transaction geri alma hatası:', rollbackError);
+          console.error(`[${listType}] ROLLBACK hatasi:`, rollbackError.message);
         }
       }
-      console.error(`${listType} listesi kaydetme hatasi:`, error);
-      return res.status(500).json({ message: 'Kullanıcı listesi kaydedilemedi.' });
+      console.error(`[${listType}] addItem hatasi:`, error.code || '', error.message);
+      return res.status(500).json({ message: 'Kullanici listesi kaydedilemedi.' });
     } finally {
       if (client) client.release();
     }
   }
 
   async function removeItem(req, res) {
+    if (!req.user?.id) {
+      return res.status(401).json({ message: 'Yetkisiz erisim.' });
+    }
+
     const tmdbId = Number(req.params.tmdbId);
     if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
       return res.status(400).json({ message: 'Gecersiz TMDB ID.' });
@@ -159,13 +195,14 @@ function createUserListController(listType) {
 
     try {
       await pool.query(
-        `DELETE FROM list_items WHERE user_id = $1 AND tmdb_id = $2 AND list_type = $3`,
+        `DELETE FROM list_items
+         WHERE user_id = $1 AND tmdb_id = $2 AND list_type = $3::text`,
         [req.user.id, tmdbId, listType]
       );
       return res.status(200).json({ removed: true });
     } catch (error) {
-      console.error(`${listType} listesi silme hatasi:`, error);
-      return res.status(500).json({ message: 'Kullanıcı listesi kaydı silinemedi.' });
+      console.error(`[${listType}] removeItem hatasi:`, error.code || '', error.message);
+      return res.status(500).json({ message: 'Kullanici listesi kaydi silinemedi.' });
     }
   }
 
