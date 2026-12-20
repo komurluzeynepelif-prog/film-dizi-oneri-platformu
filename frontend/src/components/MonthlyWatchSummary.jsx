@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getTitle, itemKey } from '../lib/media';
 import { getMoodMatch } from '../lib/moods';
 import { getGenreNames } from '../lib/mediaMetadata';
+import { fetchRatings } from '../api/interactions';
 
 const NOTE_STORAGE_PREFIX = 'moodflix_personal_note_v1_';
-const RATING_STORAGE_PREFIX = 'moodflix_personal_rating_v1_';
 const PERIOD_LENGTH = 30 * 24 * 60 * 60 * 1000;
+const EMPTY_RATINGS = [];
 
 function getEntryTime(entry, dateKeys) {
   for (const key of dateKeys) {
@@ -34,6 +35,8 @@ function buildWrappedData({
   history,
   favoriteEntries,
   knownItems,
+  ratings,
+  ratingError,
   authenticated,
   periodStart,
 }) {
@@ -57,7 +60,7 @@ function buildWrappedData({
 
   const notedItems = [];
   const topRatings = [];
-  let storageError = '';
+  let noteStorageError = '';
   if (authenticated) {
     try {
       ratingCandidates.forEach((item, key) => {
@@ -66,19 +69,23 @@ function buildWrappedData({
           notedItems.push(item);
           itemMap.set(key, item);
         }
-
-        const storedRating = window.localStorage.getItem(`${RATING_STORAGE_PREFIX}${key}`);
-        if (storedRating === null) return;
-        const rating = Number(storedRating);
-        if (Number.isInteger(rating) && rating >= 1 && rating <= 10) {
-          topRatings.push({ item, rating });
-        }
       });
     } catch {
-      storageError =
-        'Kişisel puan ve notların tarayıcıdan okunamadı; diğer özet bilgileri gösteriliyor.';
+      noteStorageError = 'Kişisel notların tarayıcıdan okunamadı; diğer özet bilgileri gösteriliyor.';
     }
   }
+
+  ratings.forEach((savedRating) => {
+    const key = itemKey({
+      id: Number(savedRating.tmdb_id),
+      media_type: savedRating.media_type,
+    });
+    const item = ratingCandidates.get(key);
+    const rating = Number(savedRating.stars);
+    if (item && Number.isInteger(rating) && rating >= 1 && rating <= 10) {
+      topRatings.push({ item, rating });
+    }
+  });
 
   const items = [...itemMap.values()];
   const moods = new Map();
@@ -109,7 +116,7 @@ function buildWrappedData({
     featuredMood,
     featuredGenre,
     topRating: topRatings[0] || null,
-    storageError,
+    storageError: [noteStorageError, ratingError].filter(Boolean).join(' '),
   };
 }
 
@@ -218,6 +225,7 @@ export default function MonthlyWatchSummary({
   history = [],
   favoriteEntries = [],
   knownItems = [],
+  token,
   periodStart,
   loading,
   authenticated,
@@ -227,17 +235,38 @@ export default function MonthlyWatchSummary({
   onClose,
 }) {
   const [slide, setSlide] = useState(0);
+  const [ratingState, setRatingState] = useState({ token: '', ratings: [], error: '' });
   const closeButtonRef = useRef(null);
+  useEffect(() => {
+    if (!authenticated || !token) return undefined;
+    const controller = new AbortController();
+    fetchRatings(token, controller.signal)
+      .then((ratings) => setRatingState({ token, ratings, error: '' }))
+      .catch((loadError) => {
+        if (loadError?.name === 'AbortError') return;
+        setRatingState({
+          token,
+          ratings: [],
+          error: loadError instanceof Error ? loadError.message : 'Puanlar yüklenemedi.',
+        });
+      });
+    return () => controller.abort();
+  }, [authenticated, token]);
+
+  const ratings = ratingState.token === token ? ratingState.ratings : EMPTY_RATINGS;
+  const ratingError = ratingState.token === token ? ratingState.error : '';
   const data = useMemo(
     () =>
       buildWrappedData({
         history: Array.isArray(history) ? history : [],
         favoriteEntries: Array.isArray(favoriteEntries) ? favoriteEntries : [],
         knownItems: Array.isArray(knownItems) ? knownItems : [],
+        ratings,
+        ratingError,
         authenticated,
         periodStart,
       }),
-    [authenticated, favoriteEntries, history, knownItems, periodStart]
+    [authenticated, favoriteEntries, history, knownItems, periodStart, ratingError, ratings]
   );
 
   useEffect(() => {

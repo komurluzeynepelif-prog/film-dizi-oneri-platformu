@@ -7,6 +7,7 @@ const authRoutes = require('./routes/authRoutes');
 const discoveryRoutes = require('./routes/discoveryRoutes');
 const favoriteRoutes = require('./routes/favoriteRoutes');
 const watchHistoryRoutes = require('./routes/watchHistoryRoutes');
+const interactionRoutes = require('./routes/interactionRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -40,6 +41,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/discovery', discoveryRoutes);
 app.use('/api/favorites', favoriteRoutes);
 app.use('/api/watch-history', watchHistoryRoutes);
+app.use('/api/interactions', interactionRoutes);
 
 app.listen(PORT, () => {
   console.log(`Sunucu http://localhost:${PORT} adresinde calisiyor.`);

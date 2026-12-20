@@ -44,7 +44,7 @@ async function fetchMovieDetailsFromTmdb(tmdbId, type = 'movie') {
 
 // Önce önbelleğe bakar, yoksa TMDB'den çekip kaydeder
 async function getOrCacheMovie(tmdbId, type = 'movie') {
-  const cached = await movieCacheRepo.findByTmdbId(tmdbId);
+  const cached = await movieCacheRepo.findByTmdbId(tmdbId, type);
   if (cached) {
     return {
       from_cache: true,

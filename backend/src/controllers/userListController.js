@@ -63,7 +63,8 @@ function parseItem(value) {
 }
 
 function toListEntry(row, dateKey) {
-  const mediaType = row.type === 'tv' || row.type === 'dizi' ? 'tv' : 'movie';
+  const mediaType =
+    row.media_type === 'tv' || row.type === 'tv' || row.type === 'dizi' ? 'tv' : 'movie';
   const genres = Array.isArray(row.genres) ? row.genres : [];
   const genreIds = genres
     .map((genre) => (typeof genre === 'number' ? genre : Number(genre?.id)))
@@ -91,6 +92,65 @@ function toListEntry(row, dateKey) {
   };
 }
 
+async function upsertMovieCache(client, item) {
+  await client.query('SAVEPOINT upsert_movie_cache');
+  try {
+    await client.query(
+      `INSERT INTO movies_cache (tmdb_id, title, type, genres, poster_path, release_year)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+       ON CONFLICT (tmdb_id, type) DO UPDATE SET
+         title = EXCLUDED.title,
+         type = EXCLUDED.type,
+         genres = EXCLUDED.genres,
+         poster_path = EXCLUDED.poster_path,
+         release_year = EXCLUDED.release_year`,
+      [
+        item.id,
+        item.title,
+        item.mediaType,
+        JSON.stringify(item.genres),
+        item.posterPath,
+        item.releaseYear,
+      ]
+    );
+  } catch (error) {
+    if (error.code !== '42P10') throw error;
+    await client.query('ROLLBACK TO SAVEPOINT upsert_movie_cache');
+    await client.query(
+      `INSERT INTO movies_cache (tmdb_id, title, type, genres, poster_path, release_year)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+       ON CONFLICT (tmdb_id) DO UPDATE SET
+         title = EXCLUDED.title,
+         type = EXCLUDED.type,
+         genres = EXCLUDED.genres,
+         poster_path = EXCLUDED.poster_path,
+         release_year = EXCLUDED.release_year`,
+      [
+        item.id,
+        item.title,
+        item.mediaType,
+        JSON.stringify(item.genres),
+        item.posterPath,
+        item.releaseYear,
+      ]
+    );
+  }
+  await client.query('RELEASE SAVEPOINT upsert_movie_cache');
+}
+
+async function hasCompositeMovieIdentity() {
+  const result = await pool.query(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM pg_constraint
+       WHERE conrelid = 'public.movies_cache'::regclass
+         AND contype = 'p'
+         AND replace(pg_get_constraintdef(oid), ' ', '') = 'PRIMARYKEY(tmdb_id,type)'
+     ) AS enabled`
+  );
+  return result.rows[0].enabled;
+}
+
 function createUserListController(listType) {
   const config = LIST_CONFIG[listType];
   if (!config) {
@@ -103,11 +163,16 @@ function createUserListController(listType) {
     }
 
     try {
+      const compositeIdentity = await hasCompositeMovieIdentity();
+      const cacheJoin = compositeIdentity
+        ? 'm.tmdb_id = li.tmdb_id AND m.type = li.media_type'
+        : 'm.tmdb_id = li.tmdb_id';
       const result = await pool.query(
         `SELECT m.tmdb_id, m.title, m.type, m.genres, m.poster_path, m.release_year,
+                li.media_type,
                 ${config.savedAt} AS saved_at
          FROM list_items li
-         JOIN movies_cache m ON m.tmdb_id = li.tmdb_id
+         JOIN movies_cache m ON ${cacheJoin}
          WHERE li.user_id = $1 AND li.list_type = $2::text
          ORDER BY saved_at DESC`,
         [req.user.id, listType]
@@ -137,34 +202,58 @@ function createUserListController(listType) {
       client = await pool.connect();
       await client.query('BEGIN');
 
-      await client.query(
-        `INSERT INTO movies_cache (tmdb_id, title, type, genres, poster_path, release_year)
-         VALUES ($1, $2, $3, $4::jsonb, $5, $6)
-         ON CONFLICT (tmdb_id) DO NOTHING`,
-        [
-          parsed.item.id,
-          parsed.item.title,
-          parsed.item.mediaType,
-          JSON.stringify(parsed.item.genres),
-          parsed.item.posterPath,
-          parsed.item.releaseYear,
-        ]
-      );
+      await upsertMovieCache(client, parsed.item);
 
       const watchedAtValue = listType === 'watched' ? new Date().toISOString() : null;
-
-      await client.query(
-        `INSERT INTO list_items (user_id, tmdb_id, list_type, watched_at)
-         VALUES ($1, $2, $3::text, $4::timestamptz)
-         ON CONFLICT (user_id, tmdb_id, list_type)
-         DO UPDATE SET
-           watched_at = COALESCE($4::timestamptz, list_items.watched_at),
-           created_at = CASE
-             WHEN list_items.list_type = 'favorite' THEN CURRENT_TIMESTAMP
-             ELSE list_items.created_at
-           END`,
-        [req.user.id, parsed.item.id, listType, watchedAtValue]
+      const existing = await client.query(
+        `SELECT id
+         FROM list_items
+         WHERE user_id = $1
+           AND tmdb_id = $2
+           AND list_type = $3::text
+           AND media_type = $4::text
+         LIMIT 1`,
+        [req.user.id, parsed.item.id, listType, parsed.item.mediaType]
       );
+
+      if (existing.rows.length > 0) {
+        await client.query(
+          `UPDATE list_items
+           SET watched_at = COALESCE($1::timestamptz, watched_at),
+               created_at = CASE
+                 WHEN list_type = 'favorite' THEN CURRENT_TIMESTAMP
+                 ELSE created_at
+               END
+           WHERE id = $2`,
+          [watchedAtValue, existing.rows[0].id]
+        );
+      } else {
+        await client.query('SAVEPOINT insert_list_item');
+        try {
+          await client.query(
+            `INSERT INTO list_items (user_id, tmdb_id, list_type, watched_at, media_type)
+             VALUES ($1, $2, $3::text, $4::timestamptz, $5::text)`,
+            [req.user.id, parsed.item.id, listType, watchedAtValue, parsed.item.mediaType]
+          );
+        } catch (insertError) {
+          if (insertError.code !== '23505') throw insertError;
+          await client.query('ROLLBACK TO SAVEPOINT insert_list_item');
+          await client.query(
+            `UPDATE list_items
+             SET watched_at = COALESCE($1::timestamptz, watched_at),
+                 created_at = CASE
+                   WHEN list_type = 'favorite' THEN CURRENT_TIMESTAMP
+                   ELSE created_at
+                 END
+             WHERE user_id = $2
+               AND tmdb_id = $3
+               AND list_type = $4::text
+               AND media_type = $5::text`,
+            [watchedAtValue, req.user.id, parsed.item.id, listType, parsed.item.mediaType]
+          );
+        }
+        await client.query('RELEASE SAVEPOINT insert_list_item');
+      }
 
       await client.query('COMMIT');
       return res.status(200).json({ saved: true });
@@ -196,8 +285,9 @@ function createUserListController(listType) {
     try {
       await pool.query(
         `DELETE FROM list_items
-         WHERE user_id = $1 AND tmdb_id = $2 AND list_type = $3::text`,
-        [req.user.id, tmdbId, listType]
+         WHERE user_id = $1 AND tmdb_id = $2 AND list_type = $3::text
+           AND media_type = $4::text`,
+        [req.user.id, tmdbId, listType, req.query.mediaType === 'tv' ? 'tv' : 'movie']
       );
       return res.status(200).json({ removed: true });
     } catch (error) {

@@ -1,79 +1,98 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { deleteRating, fetchRating, saveRating } from '../api/interactions';
 
-const RATING_STORAGE_PREFIX = 'moodflix_personal_rating_v1_';
-const RATING_STORAGE_ERROR = 'Puan kaydedilemedi. Tarayıcı depolama alanını kontrol edip yeniden deneyin.';
-const INVALID_RATING_ERROR = 'Kaydedilmiş puanın biçimi geçersiz.';
+export default function MediaRating({
+  tmdbId,
+  mediaType,
+  title,
+  token,
+  authenticated = false,
+  onRequireAuth,
+}) {
+  const [loadedRating, setLoadedRating] = useState({ key: '', rating: null, error: '' });
+  const [saving, setSaving] = useState(false);
+  const ratingKey = `${mediaType}:${tmdbId}:${token || ''}`;
+  const rating = loadedRating.key === ratingKey ? loadedRating.rating : null;
+  const error = loadedRating.key === ratingKey ? loadedRating.error : '';
+  const loading = authenticated && Boolean(token) && loadedRating.key !== ratingKey;
+  const validMedia = Number.isInteger(Number(tmdbId)) && Number(tmdbId) > 0;
 
-function getRatingStorageKey(mediaKey) {
-  return `${RATING_STORAGE_PREFIX}${mediaKey}`;
-}
+  useEffect(() => {
+    if (!authenticated || !token || !validMedia) return undefined;
 
-function readRating(mediaKey) {
-  const stored = window.localStorage.getItem(getRatingStorageKey(mediaKey));
-  if (stored === null) return null;
+    const controller = new AbortController();
+    fetchRating(tmdbId, mediaType, token, controller.signal)
+      .then((savedRating) => {
+        setLoadedRating({
+          key: ratingKey,
+          rating: Number(savedRating?.stars) || null,
+          error: '',
+        });
+      })
+      .catch((loadError) => {
+        if (loadError?.name === 'AbortError') return;
+        if (loadError?.status === 401) onRequireAuth?.();
+        setLoadedRating({
+          key: ratingKey,
+          rating: null,
+          error: loadError instanceof Error ? loadError.message : 'Puan yüklenemedi.',
+        });
+      });
 
-  const value = Number(stored);
-  if (!Number.isInteger(value) || value < 1 || value > 10) {
-    throw new Error(INVALID_RATING_ERROR);
-  }
-  return value;
-}
+    return () => controller.abort();
+  }, [authenticated, mediaType, onRequireAuth, ratingKey, tmdbId, token, validMedia]);
 
-export default function MediaRating({ mediaKey, authenticated = false, onRequireAuth }) {
-  const [initialState] = useState(() => {
-    if (!authenticated) {
-      return { rating: null, error: '', storageReady: false };
-    }
-
-    try {
-      return { rating: readRating(mediaKey), error: '', storageReady: true };
-    } catch (error) {
-      const invalidSavedRating = error instanceof Error && error.message === INVALID_RATING_ERROR;
-      return {
-        rating: null,
-        error: invalidSavedRating
-          ? INVALID_RATING_ERROR
-          : 'Puan yüklenemedi. Tarayıcı depolama alanına şu anda erişilemiyor.',
-        storageReady: invalidSavedRating,
-      };
-    }
-  });
-  const [rating, setRating] = useState(initialState.rating);
-  const [error, setError] = useState(initialState.error);
-  const [storageReady, setStorageReady] = useState(initialState.storageReady);
-  const storageKey = getRatingStorageKey(mediaKey);
-
-  function handleRate(value) {
-    if (!authenticated) {
-      onRequireAuth();
+  async function handleRate(value) {
+    if (!authenticated || !token) {
+      onRequireAuth?.();
       return;
     }
 
+    setSaving(true);
     try {
-      window.localStorage.setItem(storageKey, String(value));
-      setRating(value);
-      setError('');
-      setStorageReady(true);
-    } catch {
-      setError(RATING_STORAGE_ERROR);
+      const savedRating = await saveRating({
+        tmdbId,
+        mediaType,
+        title,
+        stars: value,
+        token,
+      });
+      setLoadedRating({ key: ratingKey, rating: Number(savedRating?.stars) || value, error: '' });
+    } catch (saveError) {
+      if (saveError?.status === 401) onRequireAuth?.();
+      setLoadedRating({
+        key: ratingKey,
+        rating,
+        error: saveError instanceof Error ? saveError.message : 'Puan kaydedilemedi.',
+      });
+    } finally {
+      setSaving(false);
     }
   }
 
-  function handleClear() {
-    if (!authenticated) {
-      onRequireAuth();
+  async function handleClear() {
+    if (!authenticated || !token) {
+      onRequireAuth?.();
       return;
     }
 
+    setSaving(true);
     try {
-      window.localStorage.removeItem(storageKey);
-      setRating(null);
-      setError('');
-      setStorageReady(true);
-    } catch {
-      setError(RATING_STORAGE_ERROR);
+      await deleteRating(tmdbId, mediaType, token);
+      setLoadedRating({ key: ratingKey, rating: null, error: '' });
+    } catch (deleteError) {
+      if (deleteError?.status === 401) onRequireAuth?.();
+      setLoadedRating({
+        key: ratingKey,
+        rating,
+        error: deleteError instanceof Error ? deleteError.message : 'Puan kaldırılamadı.',
+      });
+    } finally {
+      setSaving(false);
     }
   }
+
+  const disabled = loading || saving || (authenticated && !validMedia);
 
   return (
     <section className="personal-rating" aria-labelledby="personal-rating-title">
@@ -94,7 +113,7 @@ export default function MediaRating({ mediaKey, authenticated = false, onRequire
               className={rating !== null && value <= rating ? 'is-rated' : ''}
               aria-label={`${value} üzerinden 10 puan`}
               aria-pressed={rating === value}
-              disabled={authenticated && !storageReady}
+              disabled={disabled}
               onClick={() => handleRate(value)}
             >
               <span aria-hidden="true">★</span>
@@ -106,16 +125,18 @@ export default function MediaRating({ mediaKey, authenticated = false, onRequire
         <p>
           {!authenticated
             ? 'Puan vermek için bir yıldız seç.'
-            : rating !== null
-              ? `${rating}/10 puan verdin.`
-              : '1–10 arasında yıldız seçerek puan ver.'}
+            : loading
+              ? 'Puan yükleniyor...'
+              : rating !== null
+                ? `${rating}/10 puan verdin.`
+                : '1–10 arasında yıldız seçerek puan ver.'}
         </p>
         {rating !== null && (
           <button
             type="button"
             className="personal-rating-clear"
             onClick={handleClear}
-            disabled={!storageReady}
+            disabled={disabled}
           >
             Puanı kaldır
           </button>

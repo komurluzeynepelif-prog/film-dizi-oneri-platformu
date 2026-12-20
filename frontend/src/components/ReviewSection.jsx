@@ -1,12 +1,5 @@
-import { useState } from 'react';
-import { deleteReview, readReviews, writeReviews } from './reviewStorage';
-
-function createReviewId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
+import { useEffect, useState } from 'react';
+import { createReview, deleteReview, fetchReviews } from '../api/interactions';
 
 function formatReviewDate(value) {
   const date = new Date(value);
@@ -18,69 +11,101 @@ function formatReviewDate(value) {
 }
 
 export default function ReviewSection({
-  mediaId,
+  tmdbId,
+  mediaType,
+  title,
+  token,
   authenticated = false,
   onRequireAuth,
 }) {
-  const [initialState] = useState(() => {
-    if (!authenticated) {
-      return { reviews: [], error: '', storageReady: false };
-    }
-
-    try {
-      return { reviews: readReviews(mediaId), error: '', storageReady: true };
-    } catch {
-      return {
-        reviews: [],
-        error: 'Yorumlar yüklenemedi. Tarayıcı depolama alanına şu anda erişilemiyor.',
-        storageReady: false,
-      };
-    }
-  });
-  const [reviews, setReviews] = useState(initialState.reviews);
+  const [loadedReviews, setLoadedReviews] = useState({ key: '', reviews: [], error: '' });
   const [text, setText] = useState('');
-  const [error, setError] = useState(initialState.error);
-  const [storageReady, setStorageReady] = useState(initialState.storageReady);
+  const [pending, setPending] = useState(false);
+  const reviewKey = `${mediaType}:${tmdbId}:${token || ''}`;
+  const reviews = loadedReviews.key === reviewKey ? loadedReviews.reviews : [];
+  const error = loadedReviews.key === reviewKey ? loadedReviews.error : '';
+  const loading = authenticated && Boolean(token) && loadedReviews.key !== reviewKey;
+  const validMedia = Number.isInteger(Number(tmdbId)) && Number(tmdbId) > 0;
 
-  function handleSubmit(event) {
+  useEffect(() => {
+    if (!authenticated || !token || !validMedia) return undefined;
+
+    const controller = new AbortController();
+    fetchReviews(tmdbId, mediaType, token, controller.signal)
+      .then((savedReviews) => setLoadedReviews({ key: reviewKey, reviews: savedReviews, error: '' }))
+      .catch((loadError) => {
+        if (loadError?.name === 'AbortError') return;
+        if (loadError?.status === 401) onRequireAuth?.();
+        setLoadedReviews({
+          key: reviewKey,
+          reviews: [],
+          error: loadError instanceof Error ? loadError.message : 'Yorumlar yüklenemedi.',
+        });
+      });
+
+    return () => controller.abort();
+  }, [authenticated, mediaType, onRequireAuth, reviewKey, tmdbId, token, validMedia]);
+
+  async function handleSubmit(event) {
     event.preventDefault();
-    if (!authenticated) {
-      onRequireAuth();
+    if (!authenticated || !token) {
+      onRequireAuth?.();
       return;
     }
 
     const trimmedText = text.trim();
-    if (!trimmedText) return;
+    if (!trimmedText || pending) return;
 
-    const review = {
-      id: createReviewId(),
-      text: trimmedText,
-      createdAt: new Date().toISOString(),
-    };
-    const updatedReviews = [...reviews, review];
-
+    setPending(true);
     try {
-      writeReviews(mediaId, updatedReviews);
-      setReviews(updatedReviews);
+      const savedReview = await createReview({
+        tmdbId,
+        mediaType,
+        title,
+        text: trimmedText,
+        token,
+      });
+      setLoadedReviews({
+        key: reviewKey,
+        reviews: [...reviews, savedReview],
+        error: '',
+      });
       setText('');
-      setError('');
-      setStorageReady(true);
-    } catch {
-      setError('Yorum kaydedilemedi. Tarayıcı depolama alanını kontrol edip yeniden deneyin.');
+    } catch (saveError) {
+      if (saveError?.status === 401) onRequireAuth?.();
+      setLoadedReviews({
+        key: reviewKey,
+        reviews,
+        error: saveError instanceof Error ? saveError.message : 'Yorum kaydedilemedi.',
+      });
+    } finally {
+      setPending(false);
     }
   }
 
-  function handleDelete(reviewId) {
-    if (!authenticated) {
-      onRequireAuth();
+  async function handleDelete(commentId) {
+    if (!authenticated || !token) {
+      onRequireAuth?.();
       return;
     }
 
+    setPending(true);
     try {
-      setReviews(deleteReview(mediaId, reviewId));
-      setError('');
-    } catch {
-      setError('Yorum silinemedi. Tarayıcı depolama alanını kontrol edip yeniden deneyin.');
+      await deleteReview(commentId, token);
+      setLoadedReviews({
+        key: reviewKey,
+        reviews: reviews.filter((review) => review.id !== commentId),
+        error: '',
+      });
+    } catch (deleteError) {
+      if (deleteError?.status === 401) onRequireAuth?.();
+      setLoadedReviews({
+        key: reviewKey,
+        reviews,
+        error: deleteError instanceof Error ? deleteError.message : 'Yorum silinemedi.',
+      });
+    } finally {
+      setPending(false);
     }
   }
 
@@ -104,43 +129,44 @@ export default function ReviewSection({
           placeholder="Bu film ya da dizi sende nasıl bir iz bıraktı?"
           rows={3}
           maxLength={1000}
-          disabled={authenticated && !storageReady}
+          disabled={loading || pending || (authenticated && !validMedia)}
         />
         <div className="review-form-footer">
           <span>{text.length}/1000</span>
           <button
             type="submit"
             className="btn btn-gold"
-            disabled={!text.trim() || (authenticated && !storageReady)}
+            disabled={!text.trim() || loading || pending || (authenticated && !validMedia)}
           >
-            Yorum ekle
+            {pending ? 'Kaydediliyor…' : 'Yorum ekle'}
           </button>
         </div>
       </form>
-      {error && (
-        <p className="review-error" role="alert">
-          {error}
-        </p>
-      )}
-      {reviews.length ? (
+      {error && <p className="review-error" role="alert">{error}</p>}
+      {loading ? (
+        <p className="review-empty" role="status">Yorumların yükleniyor…</p>
+      ) : reviews.length ? (
         <ul className="review-list">
-          {reviews.map((review) => (
-            <li className="review-item" key={review.id}>
-              <div className="review-item-heading">
-                <time dateTime={review.createdAt}>{formatReviewDate(review.createdAt)}</time>
-                <button
-                  type="button"
-                  className="review-delete"
-                  onClick={() => handleDelete(review.id)}
-                  aria-label="Yorumu sil"
-                  disabled={!storageReady}
-                >
-                  Sil
-                </button>
-              </div>
-              <p>{review.text}</p>
-            </li>
-          ))}
+          {reviews.map((review) => {
+            const createdAt = review.created_at || review.createdAt;
+            return (
+              <li className="review-item" key={review.id}>
+                <div className="review-item-heading">
+                  <time dateTime={createdAt}>{formatReviewDate(createdAt)}</time>
+                  <button
+                    type="button"
+                    className="review-delete"
+                    onClick={() => handleDelete(review.id)}
+                    aria-label="Yorumu sil"
+                    disabled={pending}
+                  >
+                    Sil
+                  </button>
+                </div>
+                <p>{review.text}</p>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="review-empty">Henüz yorum eklemedin.</p>

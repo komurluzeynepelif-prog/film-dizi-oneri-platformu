@@ -379,9 +379,9 @@ export default function App() {
   const monthlySummaryLoading =
     authLoading || Boolean(user && (historyLoading || favoritesLoading));
   const historyBusy =
-    authLoading || historyLoading || Boolean(historyError) || pending.length > 0;
+    authLoading || historyLoading || pending.length > 0;
   const favoritesBusy =
-    authLoading || favoritesLoading || Boolean(favoritesError) || favoritesPending.length > 0;
+    authLoading || favoritesLoading || favoritesPending.length > 0;
   const surpriseItems = useMemo(
     () =>
       (mood === 'tumu' ? catalog : moodItems).filter(
@@ -854,6 +854,7 @@ export default function App() {
             history={history}
             favoriteEntries={favoriteEntries}
             knownItems={monthlyKnownItems}
+            token={token}
             periodStart={monthlyPeriod?.periodStart}
             loading={monthlySummaryLoading}
             authenticated={Boolean(user && token)}
@@ -1347,6 +1348,7 @@ export default function App() {
           history={history}
           favoriteEntries={favoriteEntries}
           knownItems={monthlyKnownItems}
+          token={token}
           periodStart={monthlyPeriod?.periodStart}
           loading={monthlySummaryLoading}
           authenticated={Boolean(user && token)}

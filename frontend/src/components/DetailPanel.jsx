@@ -321,15 +321,21 @@ export default function DetailPanel({
           {(authenticated || !authLoading) && (
             <MediaRating
               key={`${itemKey}:${user?.id || 'guest'}`}
-              mediaKey={itemKey}
+              tmdbId={mediaId}
+              mediaType={mediaType}
+              title={title}
+              token={token}
               authenticated={authenticated}
               onRequireAuth={onRequireAuth}
             />
           )}
           {(authenticated || !authLoading) && (
             <ReviewSection
-              key={`${item.id}:${user?.id || 'guest'}`}
-              mediaId={item.id ?? item.tmdbId ?? item.tmdb_id}
+              key={`${itemKey}:${user?.id || 'guest'}`}
+              tmdbId={mediaId}
+              mediaType={mediaType}
+              title={title}
+              token={token}
               authenticated={authenticated}
               onRequireAuth={onRequireAuth}
             />

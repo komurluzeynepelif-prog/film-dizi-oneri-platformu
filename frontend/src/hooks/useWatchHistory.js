@@ -57,7 +57,7 @@ export default function useWatchHistory(token) {
 
   const toggleWatched = useCallback(
     async (item) => {
-      if (!token || loading || error) return;
+      if (!token || loading) return;
       const key = itemKey(item);
       if (pendingRef.current.has(key)) return;
 
@@ -65,6 +65,11 @@ export default function useWatchHistory(token) {
       const session = sessionId.current;
       pendingRef.current.add(key);
       setPending([...pendingRef.current]);
+
+      const nextHistory = wasWatched
+        ? history.filter((entry) => itemKey(entry.item) !== key)
+        : [{ item, watchedAt: new Date().toISOString() }, ...history];
+      setLoadedHistory({ token, entries: nextHistory, error: '' });
 
       try {
         await setWatched(token, item, !wasWatched);
@@ -82,7 +87,7 @@ export default function useWatchHistory(token) {
         setPending([...pendingRef.current]);
       }
     },
-    [error, history, loading, reload, token]
+    [history, loading, reload, token]
   );
 
   return { history, loading, error, pending, reload, toggleWatched };

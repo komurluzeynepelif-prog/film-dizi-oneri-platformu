@@ -56,7 +56,7 @@ export default function useUserList(token, listType) {
 
   const toggleItem = useCallback(
     async (item) => {
-      if (!token || loading || error) return;
+      if (!token || loading) return;
       const key = itemKey(item);
       if (pendingRef.current.has(key)) return;
 
@@ -64,6 +64,11 @@ export default function useUserList(token, listType) {
       const session = sessionId.current;
       pendingRef.current.add(key);
       setPending([...pendingRef.current]);
+
+      const nextEntries = exists
+        ? entries.filter((entry) => itemKey(entry.item) !== key)
+        : [{ item, [listType === 'favorite' ? 'favoritedAt' : 'savedAt']: new Date().toISOString() }, ...entries];
+      setLoadedList({ token, entries: nextEntries, error: '' });
 
       try {
         await saveUserListItem(listType, token, item, !exists);
@@ -81,7 +86,7 @@ export default function useUserList(token, listType) {
         setPending([...pendingRef.current]);
       }
     },
-    [entries, error, listType, loading, reload, token]
+    [entries, listType, loading, reload, token]
   );
 
   return { entries, loading, error, pending, reload, toggleItem };

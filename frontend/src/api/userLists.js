@@ -59,9 +59,12 @@ export function saveUserListItem(listType, token, item, save) {
   if (!config) throw new Error('Bilinmeyen kullanıcı listesi.');
 
   if (!save) {
-    return request(`${config.path}/${encodeURIComponent(item.id)}`, token, {
-      method: 'DELETE',
-    });
+    const mediaType = item?.media_type === 'tv' ? 'tv' : 'movie';
+    return request(
+      `${config.path}/${encodeURIComponent(item.id)}?mediaType=${encodeURIComponent(mediaType)}`,
+      token,
+      { method: 'DELETE' }
+    );
   }
 
   return request(config.path, token, {

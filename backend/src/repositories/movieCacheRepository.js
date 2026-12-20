@@ -3,14 +3,17 @@ const { matchesSearchText } = require('../utils/searchText');
 // Şimdilik Supabase bağlı olmadığı için verileri geçici hafızada tutuyoruz
 const memoryCache = new Map();
 
+function getMediaKey(tmdbId, type) {
+  const mediaType = type === 'tv' || type === 'dizi' ? 'tv' : 'movie';
+  return `${mediaType}:${Number(tmdbId)}`;
+}
+
 function getCacheMode() {
   return 'memory';
 }
 
-// ID'ye göre kayıtlı film var mı diye bakar
-async function findByTmdbId(tmdbId) {
-  const id = Number(tmdbId);
-  return memoryCache.get(id) || null;
+async function findByTmdbId(tmdbId, type = 'movie') {
+  return memoryCache.get(getMediaKey(tmdbId, type)) || null;
 }
 
 async function searchByTitle(query) {
@@ -24,7 +27,7 @@ async function upsertMovie(movie) {
   const record = {
     tmdb_id: Number(movie.tmdb_id),
     title: movie.title,
-    type: movie.type || 'movie',
+    type: movie.type === 'tv' || movie.type === 'dizi' ? 'tv' : 'movie',
     runtime: movie.runtime ?? null,
     director: movie.director ?? null,
     genres: movie.genres || [],
@@ -32,7 +35,7 @@ async function upsertMovie(movie) {
     release_year: movie.release_year ?? null,
   };
 
-  memoryCache.set(record.tmdb_id, record);
+  memoryCache.set(getMediaKey(record.tmdb_id, record.type), record);
   return record;
 }
 
