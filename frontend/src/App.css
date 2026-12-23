@@ -4829,3 +4829,31 @@ ul.admin-rank {
 .admin-media-item .admin-toolbar {
   margin-top: 10px;
 }
+
+/* Üst çubuktaki admin düğmesi */
+.nav-actions {
+  gap: 8px;
+}
+
+.admin-nav-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.admin-nav-button svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 640px) {
+  .admin-nav-button span {
+    display: none;
+  }
+}

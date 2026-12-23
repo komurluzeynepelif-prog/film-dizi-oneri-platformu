@@ -828,6 +828,19 @@ export default function App() {
           </form>
 
           <div className="nav-actions">
+            {user?.role === 'admin' && (
+              <button
+                type="button"
+                className={`btn ${view === 'admin' ? 'btn-red' : 'btn-ghost'} admin-nav-button`}
+                aria-current={view === 'admin' ? 'page' : undefined}
+                onClick={() => navigateFromDrawer('admin')}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM9 12l2 2 4-4" />
+                </svg>
+                <span>Admin Paneli</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-ghost menu-toggle"

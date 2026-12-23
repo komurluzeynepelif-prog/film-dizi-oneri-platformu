@@ -1,14 +1,8 @@
 import { useEffect, useState } from 'react';
 import { fetchRating, saveRating, deleteRating } from '../api/userLists';
+import { getPersonalStorageKey, RATING_STORAGE_PREFIX } from '../lib/personalStorage';
 
-function readFallbackToken() {
-  return (
-    window.localStorage.getItem('token') ||
-    window.localStorage.getItem('authToken') ||
-    window.localStorage.getItem('accessToken') ||
-    ''
-  );
-}
+const MAX_STARS = 10;
 
 function parseMediaKey(mediaKey) {
   if (typeof mediaKey === 'string') {
@@ -20,30 +14,50 @@ function parseMediaKey(mediaKey) {
   return { mediaType: 'movie', tmdbId: Number(mediaKey) };
 }
 
+// Puan hesaba (veritabanına) kaydedilir. Aylık özet puanları tarayıcıdan okuduğu için
+// aynı değer kullanıcıya özel anahtarla tarayıcıya da yazılır.
+function mirrorRating(userId, mediaKey, value) {
+  try {
+    const key = getPersonalStorageKey(RATING_STORAGE_PREFIX, userId, mediaKey);
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, String(value));
+  } catch {
+    // Tarayıcı depolaması kapalıysa yalnızca aylık özet etkilenir
+  }
+}
+
+function readMirroredRating(userId, mediaKey) {
+  try {
+    const value = Number(
+      window.localStorage.getItem(getPersonalStorageKey(RATING_STORAGE_PREFIX, userId, mediaKey))
+    );
+    return Number.isInteger(value) && value >= 1 && value <= MAX_STARS ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function MediaRating({
   mediaKey,
-  tmdbId: tmdbIdProp,
-  mediaType: mediaTypeProp,
-  token: tokenProp,
+  userId,
+  token,
+  title,
   authenticated = false,
   onRequireAuth,
 }) {
-  const parsed = parseMediaKey(mediaKey);
-  const tmdbId = Number(tmdbIdProp ?? parsed.tmdbId);
-  const mediaType = mediaTypeProp === 'tv' || mediaTypeProp === 'movie' ? mediaTypeProp : parsed.mediaType;
-  const token = tokenProp || readFallbackToken();
+  const { tmdbId, mediaType } = parseMediaKey(mediaKey);
+  const validId = Number.isInteger(tmdbId) && tmdbId > 0;
 
-  const [rating, setRating] = useState(null);
+  const [rating, setRating] = useState(() =>
+    authenticated ? readMirroredRating(userId, mediaKey) : null
+  );
+  const [hover, setHover] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!authenticated || !Number.isInteger(tmdbId) || tmdbId <= 0) {
-      setRating(null);
-      setError('');
-      return;
-    }
+    if (!authenticated || !token || !validId) return undefined;
 
     const controller = new AbortController();
     setLoading(true);
@@ -51,20 +65,25 @@ export default function MediaRating({
 
     fetchRating(tmdbId, mediaType, token, controller.signal)
       .then((saved) => {
-        setRating(typeof saved?.stars === 'number' ? saved.stars : null);
+        if (typeof saved?.stars === 'number') {
+          setRating(saved.stars);
+          mirrorRating(userId, mediaKey, saved.stars);
+        } else {
+          // Hesapta puan yok ama tarayıcıda eski bir puan varsa hesaba taşı
+          const local = readMirroredRating(userId, mediaKey);
+          if (local !== null) {
+            saveRating(tmdbId, mediaType, local, token, title).catch(() => {});
+          }
+        }
       })
       .catch((err) => {
         if (err?.name === 'AbortError') return;
-        if (err?.status === 401) {
-          onRequireAuth?.();
-          return;
-        }
         setError(err?.message || 'Puan yüklenemedi.');
       })
       .finally(() => setLoading(false));
 
     return () => controller.abort();
-  }, [authenticated, mediaType, onRequireAuth, tmdbId, token]);
+  }, [authenticated, mediaKey, mediaType, tmdbId, token, userId, validId, title]);
 
   async function handleRate(value) {
     if (!authenticated) {
@@ -72,12 +91,17 @@ export default function MediaRating({
       return;
     }
 
+    const previous = rating;
+    setRating(value);
     setSaving(true);
     setError('');
     try {
-      const saved = await saveRating(tmdbId, mediaType, value, token);
-      setRating(saved?.stars ?? value);
+      const saved = await saveRating(tmdbId, mediaType, value, token, title);
+      const stars = saved?.stars ?? value;
+      setRating(stars);
+      mirrorRating(userId, mediaKey, stars);
     } catch (err) {
+      setRating(previous);
       if (err?.status === 401) {
         onRequireAuth?.();
         return;
@@ -99,18 +123,16 @@ export default function MediaRating({
     try {
       await deleteRating(tmdbId, mediaType, token);
       setRating(null);
+      mirrorRating(userId, mediaKey, null);
     } catch (err) {
-      if (err?.status === 401) {
-        onRequireAuth?.();
-        return;
-      }
       setError(err?.message || 'Puan kaldırılamadı.');
     } finally {
       setSaving(false);
     }
   }
 
-  const disabled = authenticated && (loading || saving || !Number.isInteger(tmdbId) || tmdbId <= 0);
+  const disabled = authenticated && (saving || !validId);
+  const shown = hover ?? rating;
 
   return (
     <section className="personal-rating" aria-labelledby="personal-rating-title">
@@ -119,19 +141,27 @@ export default function MediaRating({
           <p className="kicker">Kendi puanın</p>
           <h3 id="personal-rating-title">Bu yapımı nasıl buldun?</h3>
         </div>
-        {rating !== null && <span className="personal-rating-value">{rating}/5</span>}
+        {rating !== null && <span className="personal-rating-value">{rating}/10</span>}
       </div>
-      <div className="personal-rating-stars" role="group" aria-label="1 ile 5 arasında puan ver">
-        {Array.from({ length: 5 }, (_, index) => {
+      <div
+        className="personal-rating-stars"
+        role="group"
+        aria-label="1 ile 10 arasında puan ver"
+        onMouseLeave={() => setHover(null)}
+      >
+        {Array.from({ length: MAX_STARS }, (_, index) => {
           const value = index + 1;
           return (
             <button
               key={value}
               type="button"
-              className={rating !== null && value <= rating ? 'is-rated' : ''}
-              aria-label={`${value} üzerinden 5 puan`}
+              className={shown !== null && value <= shown ? 'is-rated' : ''}
+              aria-label={`10 üzerinden ${value} puan`}
               aria-pressed={rating === value}
               disabled={disabled}
+              onMouseEnter={() => setHover(value)}
+              onFocus={() => setHover(value)}
+              onBlur={() => setHover(null)}
               onClick={() => handleRate(value)}
             >
               <span aria-hidden="true">★</span>
@@ -142,12 +172,12 @@ export default function MediaRating({
       <div className="personal-rating-footer">
         <p>
           {!authenticated
-            ? 'Puan vermek için bir yıldız seç.'
-            : loading
+            ? 'Puan vermek için giriş yap.'
+            : loading && rating === null
               ? 'Puan yükleniyor...'
               : rating !== null
-                ? `${rating}/5 puan verdin.`
-                : '1–5 arasında yıldız seçerek puan ver.'}
+                ? `${rating}/10 puan verdin.`
+                : '1–10 arasında yıldız seçerek puan ver.'}
         </p>
         {rating !== null && (
           <button

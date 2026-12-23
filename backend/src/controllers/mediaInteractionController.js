@@ -76,7 +76,7 @@ async function upsertRating(req, res) {
   return res.status(400).json({ message: 'Puan 1 ile 10 arasinda tam sayi olmali.' });
 }
 
-    await ensureMovieCache(parsed.tmdbId, parsed.mediaType);
+    await ensureMovieCache(parsed.tmdbId, parsed.mediaType, req.body);
 
     const result = await pool.query(
       `INSERT INTO ratings (user_id, tmdb_id, media_type, stars)

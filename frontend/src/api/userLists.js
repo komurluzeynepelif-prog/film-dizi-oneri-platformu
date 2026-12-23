@@ -82,10 +82,10 @@ export async function fetchRating(tmdbId, mediaType, token, signal) {
   return data.rating || null;
 }
 
-export function saveRating(tmdbId, mediaType, stars, token) {
+export function saveRating(tmdbId, mediaType, stars, token, title) {
   return request('/ratings', token, {
     method: 'POST',
-    body: JSON.stringify({ tmdbId, mediaType, stars }),
+    body: JSON.stringify({ tmdbId, mediaType, stars, ...(title ? { title } : {}) }),
   }).then((data) => data.rating);
 }
 

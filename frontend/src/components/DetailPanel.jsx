@@ -327,6 +327,8 @@ export default function DetailPanel({
               key={`${storageMediaKey}:${user?.id || 'guest'}`}
               mediaKey={storageMediaKey}
               userId={user?.id}
+              token={token}
+              title={title}
               authenticated={authenticated}
               onRequireAuth={onRequireAuth}
             />
