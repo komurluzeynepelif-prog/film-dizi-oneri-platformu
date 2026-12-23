@@ -616,7 +616,8 @@ export function getMediaCredits(item, castLimit = 6) {
   const cast = castRecords.map((person) => person.name);
   const resolvedDirector = director.length ? director : creatorNames;
   const isTv = item.media_type === 'tv' || Boolean(item.name || item.first_air_date || item.number_of_seasons);
-  const genericFallback = isTv ? getTvCreditFallback(item) : { director: [], cast: [] };
+  // Admin'in eklediği yapımlara türe göre tahmini oyuncu listesi eklenmez
+  const genericFallback = isTv && !item.is_custom ? getTvCreditFallback(item) : { director: [], cast: [] };
   const fallbackDirector = titleFallback?.director?.length
     ? titleFallback.director
     : resolvedDirector.length ? [] : genericFallback.director;

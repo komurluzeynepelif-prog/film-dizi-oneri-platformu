@@ -4857,3 +4857,13 @@ ul.admin-rank {
     display: none;
   }
 }
+
+/* Admin sayfasında bölümler arası boşluk daha sıkı */
+.wrap.flow.admin-page {
+  gap: 18px;
+  padding-top: 28px;
+}
+
+.admin-page .admin-tabs {
+  margin: 0;
+}
