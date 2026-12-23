@@ -67,3 +67,19 @@ CREATE TABLE IF NOT EXISTS mood_map (
   genre_ids JSONB NOT NULL,
   mood_label VARCHAR(100) NOT NULL
 );
+
+-- Admin paneli (sunucu açılışta da otomatik ekler; burada yeni kurulumlar için)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_banned BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE movies_cache ADD COLUMN IF NOT EXISTS overview TEXT;
+ALTER TABLE movies_cache ADD COLUMN IF NOT EXISTS backdrop_path TEXT;
+ALTER TABLE movies_cache ADD COLUMN IF NOT EXISTS trailer_url TEXT;
+ALTER TABLE movies_cache ADD COLUMN IF NOT EXISTS vote_average NUMERIC(3,1);
+ALTER TABLE movies_cache ADD COLUMN IF NOT EXISTS is_custom BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE movies_cache ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
+-- Admin'in eklediği yapımlar TMDB kimlikleriyle çakışmasın diye 2 milyardan başlar
+CREATE SEQUENCE IF NOT EXISTS custom_media_id_seq START WITH 2000000001;
+
+ALTER TABLE mood_map ADD COLUMN IF NOT EXISTS mood_id VARCHAR(30);

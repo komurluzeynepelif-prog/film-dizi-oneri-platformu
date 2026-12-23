@@ -2,7 +2,7 @@ import { API_BASE_URL } from '../lib/config';
 
 const AUTH_TOKEN_KEY = 'perde.auth-token';
 
-async function request(path, { method = 'GET', token, body } = {}) {
+export async function request(path, { method = 'GET', token, body } = {}) {
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {

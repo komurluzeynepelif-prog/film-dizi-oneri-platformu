@@ -3,6 +3,7 @@ import Poster from './Poster';
 import MoodTag from './MoodTag';
 import {
   IMAGE,
+  imageUrl,
   formatDate,
   getRating,
   getTypeLabel,
@@ -134,15 +135,15 @@ export default function DetailPanel({
     ? `https://img.youtube.com/vi/${trailerId}/hqdefault.jpg`
     : '';
   const fallbackTrailerThumbnail = currentDetail.backdrop_path
-    ? `${IMAGE.backdrop}${currentDetail.backdrop_path}`
+    ? imageUrl(currentDetail.backdrop_path, IMAGE.backdrop)
     : currentDetail.poster_path
-      ? `${IMAGE.poster}${currentDetail.poster_path}`
+      ? imageUrl(currentDetail.poster_path)
       : '';
   const trailerThumbnail =
     videoThumbnail && failedTrailerThumbnail !== videoThumbnail
       ? videoThumbnail
       : fallbackTrailerThumbnail;
-  const backdrop = currentDetail.backdrop_path ? `${IMAGE.backdrop}${currentDetail.backdrop_path}` : '';
+  const backdrop = imageUrl(currentDetail.backdrop_path, IMAGE.backdrop);
   const showBackdrop = backdrop && failedSrc !== backdrop;
 
   useEffect(() => {
@@ -333,8 +334,12 @@ export default function DetailPanel({
           {(authenticated || !authLoading) && (
             <ReviewSection
               key={`${storageMediaKey}:${user?.id || 'guest'}`}
-              mediaKey={storageMediaKey}
-              userId={user?.id}
+              mediaId={mediaId}
+              mediaType={mediaType === 'tv' ? 'tv' : 'movie'}
+              title={title}
+              posterPath={currentDetail.poster_path}
+              user={user}
+              token={token}
               authenticated={authenticated}
               onRequireAuth={onRequireAuth}
             />

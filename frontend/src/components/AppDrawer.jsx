@@ -8,6 +8,12 @@ const NAV_ITEMS = [
   { id: 'notes', label: 'Kendime Notlar', icon: 'M5 4h10l4 4v12H5zM15 4v5h5M8 13h8M8 17h5' },
 ];
 
+const ADMIN_ITEM = {
+  id: 'admin',
+  label: 'Admin Paneli',
+  icon: 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM9 12l2 2 4-4',
+};
+
 export default function AppDrawer({
   open,
   activeView,
@@ -97,7 +103,7 @@ export default function AppDrawer({
         </div>
 
         <nav className="app-drawer-nav" aria-label="Ana menü">
-          {NAV_ITEMS.map((item) => {
+          {(user?.role === 'admin' ? [...NAV_ITEMS, ADMIN_ITEM] : NAV_ITEMS).map((item) => {
             const active = activeView === item.id;
             return (
               <button

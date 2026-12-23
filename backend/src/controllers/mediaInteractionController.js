@@ -13,12 +13,31 @@ function parseMediaParams(body) {
   return { tmdbId, mediaType };
 }
 
-async function ensureMovieCache(tmdbId, mediaType) {
+// Yorum/puan verilen yapımın movies_cache'te bir satırı olmalı (yabancı anahtar).
+// Frontend başlık ve afişi gönderirse admin panelinde okunur bir isim görünür.
+async function ensureMovieCache(tmdbId, mediaType, meta = {}) {
+  const title =
+    typeof meta.title === 'string' && meta.title.trim()
+      ? meta.title.trim().slice(0, 255)
+      : `${mediaType === 'tv' ? 'Dizi' : 'Film'} ${tmdbId}`;
+  const posterPath =
+    typeof meta.poster_path === 'string' && meta.poster_path.length <= 2048
+      ? meta.poster_path
+      : null;
+  // Anahtar bazı kurulumlarda yalnızca tmdb_id, bazılarında (tmdb_id, type) olduğu için
+  // ON CONFLICT hedef belirtilmeden kullanılır; iki şemada da çalışır.
   await pool.query(
-    `INSERT INTO movies_cache (tmdb_id, title, type, genres)
-     VALUES ($1, $2, $3, '[]'::jsonb)
-     ON CONFLICT (tmdb_id) DO NOTHING`,
-    [tmdbId, `${mediaType === 'tv' ? 'Dizi' : 'Film'} ${tmdbId}`, mediaType]
+    `INSERT INTO movies_cache (tmdb_id, title, type, genres, poster_path)
+     VALUES ($1, $2, $3, '[]'::jsonb, $4)
+     ON CONFLICT DO NOTHING`,
+    [tmdbId, title, mediaType, posterPath]
+  );
+  // Daha önce yer tutucu adla ("Film 550") kaydedilmişse gerçek başlıkla düzelt
+  await pool.query(
+    `UPDATE movies_cache
+     SET title = $2, poster_path = COALESCE(poster_path, $4)
+     WHERE tmdb_id = $1 AND type = $3 AND title ~ '^(Film|Dizi) [0-9]+$' AND $2 !~ '^(Film|Dizi) [0-9]+$'`,
+    [tmdbId, title, mediaType, posterPath]
   );
 }
 
@@ -134,7 +153,7 @@ async function createComment(req, res) {
       return res.status(400).json({ message: 'Yorum bos olamaz ve 1000 karakteri gecemez.' });
     }
 
-    await ensureMovieCache(parsed.tmdbId, parsed.mediaType);
+    await ensureMovieCache(parsed.tmdbId, parsed.mediaType, req.body);
 
     const result = await pool.query(
       `INSERT INTO comments (user_id, tmdb_id, media_type, text)
@@ -143,7 +162,9 @@ async function createComment(req, res) {
       [req.user.id, parsed.tmdbId, parsed.mediaType, text]
     );
 
-    return res.status(201).json({ comment: result.rows[0] });
+    return res
+      .status(201)
+      .json({ comment: { ...result.rows[0], username: req.user.username } });
   } catch (err) {
     console.error('createComment hatasi:', err.message);
     return res.status(500).json({ message: 'Yorum kaydedilemedi.' });
@@ -157,11 +178,13 @@ async function deleteComment(req, res) {
       return res.status(400).json({ message: 'Gecersiz yorum ID.' });
     }
 
+    // Kullanıcı yalnızca kendi yorumunu, admin ise her yorumu silebilir
+    const isAdmin = req.user.role === 'admin';
     const result = await pool.query(
-      `DELETE FROM comments
-       WHERE id = $1 AND user_id = $2
-       RETURNING id`,
-      [commentId, req.user.id]
+      isAdmin
+        ? 'DELETE FROM comments WHERE id = $1 RETURNING id'
+        : 'DELETE FROM comments WHERE id = $1 AND user_id = $2 RETURNING id',
+      isAdmin ? [commentId] : [commentId, req.user.id]
     );
 
     if (result.rowCount === 0) {

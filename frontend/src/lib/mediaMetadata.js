@@ -1,4 +1,4 @@
-const GENRE_NAMES = {
+export const GENRE_NAMES = {
   12: 'Macera',
   14: 'Fantastik',
   16: 'Animasyon',

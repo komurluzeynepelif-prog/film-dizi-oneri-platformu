@@ -88,7 +88,7 @@ async function getMovieById(req, res) {
 async function getMoods(req, res, next) {
   try {
     const { rows } = await pool.query(
-      `SELECT id, keyword, genre_ids, mood_label
+      `SELECT id, keyword, genre_ids, mood_label, mood_id
        FROM public.mood_map
        ORDER BY id ASC`
     );

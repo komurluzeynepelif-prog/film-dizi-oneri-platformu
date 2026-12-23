@@ -24,6 +24,11 @@ function toRecord(row) {
     genres: Array.isArray(row.genres) ? row.genres : [],
     poster_path: row.poster_path ?? null,
     release_year: row.release_year ?? null,
+    overview: row.overview ?? null,
+    backdrop_path: row.backdrop_path ?? null,
+    trailer_url: row.trailer_url ?? null,
+    vote_average: row.vote_average == null ? null : Number(row.vote_average),
+    is_custom: Boolean(row.is_custom),
   };
 }
 
@@ -44,14 +49,16 @@ async function findByTmdbId(tmdbId, type = 'movie') {
   if (pool.databaseConfigured) {
     try {
       const result = await pool.query(
-        `SELECT tmdb_id, title, type, runtime, director, genres, poster_path, release_year
+        `SELECT tmdb_id, title, type, runtime, director, genres, poster_path, release_year,
+                overview, backdrop_path, trailer_url, vote_average, is_custom
          FROM movies_cache
          WHERE tmdb_id = $1`,
         [id]
       );
-      const row = result.rows[0];
-      if (row && normalizeType(row.type) === mediaType) return toRecord(row);
-      if (row) return null;
+      // Aynı kimlikle hem film hem dizi satırı olabilir; istenen türdekini seç
+      const row = result.rows.find((candidate) => normalizeType(candidate.type) === mediaType);
+      if (row) return toRecord(row);
+      if (result.rows.length) return null;
     } catch (error) {
       logDatabaseFallback('okuma', error);
     }
@@ -69,7 +76,8 @@ async function searchByTitle(query) {
   try {
     const pattern = `%${String(query).trim().replace(/[\\%_]/g, '\\$&')}%`;
     const result = await pool.query(
-      `SELECT tmdb_id, title, type, runtime, director, genres, poster_path, release_year
+      `SELECT tmdb_id, title, type, runtime, director, genres, poster_path, release_year,
+                overview, backdrop_path, trailer_url, vote_average, is_custom
        FROM movies_cache
        WHERE title ILIKE $1
        ORDER BY updated_at DESC NULLS LAST
@@ -105,31 +113,37 @@ async function upsertMovie(movie) {
 
   if (pool.databaseConfigured) {
     try {
-      // Aynı ID'yi farklı türde bir yapım kullanıyorsa mevcut kayıt ezilmez
-      await pool.query(
-        `INSERT INTO movies_cache
-           (tmdb_id, title, type, runtime, director, genres, poster_path, release_year, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, CURRENT_TIMESTAMP)
-         ON CONFLICT (tmdb_id) DO UPDATE SET
-           title = EXCLUDED.title,
-           runtime = EXCLUDED.runtime,
-           director = EXCLUDED.director,
-           genres = EXCLUDED.genres,
-           poster_path = EXCLUDED.poster_path,
-           release_year = EXCLUDED.release_year,
-           updated_at = CURRENT_TIMESTAMP
-         WHERE movies_cache.type IN ('tv', 'dizi') = (EXCLUDED.type IN ('tv', 'dizi'))`,
-        [
-          record.tmdb_id,
-          record.title,
-          record.type,
-          record.runtime,
-          record.director,
-          JSON.stringify(record.genres),
-          record.poster_path,
-          record.release_year,
-        ]
+      const values = [
+        record.tmdb_id,
+        record.title,
+        record.type,
+        record.runtime,
+        record.director,
+        JSON.stringify(record.genres),
+        record.poster_path,
+        record.release_year,
+      ];
+      // Anahtar bazı kurulumlarda tmdb_id, bazılarında (tmdb_id, type) olduğu için önce
+      // aynı türdeki satır güncellenir, yoksa eklenir. Farklı türdeki kayıt ve admin'in
+      // eklediği yapımlar ezilmez.
+      const updated = await pool.query(
+        `UPDATE movies_cache SET
+           title = $2, runtime = $4, director = $5, genres = $6::jsonb,
+           poster_path = $7, release_year = $8, updated_at = CURRENT_TIMESTAMP
+         WHERE tmdb_id = $1
+           AND (type IN ('tv', 'dizi')) = ($3 = 'tv')
+           AND NOT COALESCE(is_custom, false)`,
+        values
       );
+      if (!updated.rowCount) {
+        await pool.query(
+          `INSERT INTO movies_cache
+             (tmdb_id, title, type, runtime, director, genres, poster_path, release_year, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, CURRENT_TIMESTAMP)
+           ON CONFLICT DO NOTHING`,
+          values
+        );
+      }
     } catch (error) {
       logDatabaseFallback('yazma', error);
     }
@@ -138,8 +152,29 @@ async function upsertMovie(movie) {
   return record;
 }
 
+// Admin'in eklediği yapımlar (en yeniler önce)
+async function listCustom(limit = 200) {
+  if (!pool.databaseConfigured) return [];
+  try {
+    const result = await pool.query(
+      `SELECT tmdb_id, title, type, runtime, director, genres, poster_path, release_year,
+              overview, backdrop_path, trailer_url, vote_average, is_custom
+       FROM movies_cache
+       WHERE is_custom = true
+       ORDER BY created_at DESC NULLS LAST, tmdb_id DESC
+       LIMIT $1`,
+      [limit]
+    );
+    return result.rows.map(toRecord);
+  } catch (error) {
+    logDatabaseFallback('ozel yapim okuma', error);
+    return [];
+  }
+}
+
 module.exports = {
   getCacheMode,
+  listCustom,
   findByTmdbId,
   searchByTitle,
   upsertMovie,

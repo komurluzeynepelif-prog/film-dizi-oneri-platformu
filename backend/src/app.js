@@ -10,6 +10,7 @@ const discoveryRoutes = require('./routes/discoveryRoutes');
 const favoriteRoutes = require('./routes/favoriteRoutes');
 const watchHistoryRoutes = require('./routes/watchHistoryRoutes');
 const interactionRoutes = require('./routes/interactionRoutes');
+const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -43,6 +44,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/discovery', discoveryRoutes);
 app.use('/api/favorites', favoriteRoutes);
 app.use('/api/watch-history', watchHistoryRoutes);
+app.use('/api/admin', adminRoutes);
 app.use('/api', interactionRoutes);
 
 // Canlı ortamda frontend'in derlenmiş dosyaları (frontend/dist) aynı sunucudan verilir.
@@ -81,6 +83,11 @@ async function startServer() {
       await pool.ensureListItemsSchema();
     } catch (error) {
       console.error('Veritabani uyumluluk guncellemesi yapilamadi:', error.code || '', error.message);
+    }
+    try {
+      await pool.ensureAdminSchema();
+    } catch (error) {
+      console.error('Admin semasi guncellenemedi:', error.code || '', error.message);
     }
   }
 

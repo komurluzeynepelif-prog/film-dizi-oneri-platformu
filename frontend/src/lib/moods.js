@@ -1,3 +1,5 @@
+import { API_BASE_URL } from './config';
+
 const LIGHT_MOOD_EXCLUSIONS = {
   excludedGenres: [18, 27, 53, 10752],
   negativeKeywords: [
@@ -190,6 +192,8 @@ export function setRemoteMoodMappings(rows = []) {
 
   activeMoods = MOODS.map((mood) => {
     const matched = rows.filter((row) => {
+      // Admin panelinden eklenen kayıtlar ruh hâlini doğrudan mood_id ile belirtir
+      if (row.mood_id) return row.mood_id === mood.id;
       const label = String(row.mood_label || '').toLowerCase();
       const kw = String(row.keyword || '').toLowerCase();
       return (
@@ -219,9 +223,9 @@ export function setRemoteMoodMappings(rows = []) {
   });
 }
 
-export async function loadMoodsFromApi(apiBaseUrl = '') {
+export async function loadMoodsFromApi() {
   try {
-    const res = await fetch(`${apiBaseUrl}/api/discovery/moods`);
+    const res = await fetch(`${API_BASE_URL}/discovery/moods`);
     if (!res.ok) return activeMoods;
     const data = await res.json();
     if (Array.isArray(data?.moods)) {

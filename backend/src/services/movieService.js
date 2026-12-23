@@ -47,6 +47,10 @@ async function fetchMovieDetailsFromTmdb(tmdbId, type = 'movie') {
 // Önce önbelleğe bakar, yoksa TMDB'den çekip kaydeder
 async function getOrCacheMovie(tmdbId, type = 'movie') {
   const cached = await movieCacheRepo.findByTmdbId(tmdbId, type);
+  // Admin'in eklediği yapımlar TMDB'de yoktur; doğrudan veritabanından döner
+  if (cached?.is_custom) {
+    return { from_cache: true, movie: cached };
+  }
   // Favori/izleme listesine eklenirken kaydedilen satırlarda süre ve yönetmen bulunmaz;
   // bu durumda detaylar TMDB'den tamamlanır
   const hasDetails = cached && (cached.runtime !== null || cached.director !== null);

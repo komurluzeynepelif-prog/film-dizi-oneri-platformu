@@ -4,14 +4,14 @@ const controller = require('../controllers/mediaInteractionController');
 
 const router = express.Router();
 
-router.use(authMiddleware);
-
-router.get('/ratings/:tmdbId', controller.getRating);
-router.post('/ratings', controller.upsertRating);
-router.delete('/ratings/:tmdbId', controller.deleteRating);
-
+// Yorumları herkes okuyabilir; yazmak ve silmek için giriş gerekir
 router.get('/comments/:tmdbId', controller.listComments);
-router.post('/comments', controller.createComment);
-router.delete('/comments/:id', controller.deleteComment);
+
+router.get('/ratings/:tmdbId', authMiddleware, controller.getRating);
+router.post('/ratings', authMiddleware, controller.upsertRating);
+router.delete('/ratings/:tmdbId', authMiddleware, controller.deleteRating);
+
+router.post('/comments', authMiddleware, controller.createComment);
+router.delete('/comments/:id', authMiddleware, controller.deleteComment);
 
 module.exports = router;

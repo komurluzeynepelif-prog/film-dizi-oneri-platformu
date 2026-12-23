@@ -73,7 +73,24 @@ npm run dev               # http://localhost:5173
 | GET / POST / DELETE | `/api/favorites` | Favoriler (giriş gerekir) |
 | GET / POST / DELETE | `/api/watch-history` | İzleme geçmişi (giriş gerekir) |
 
+## Admin paneli
+
+Admin hesabıyla giriş yapınca menüde **Admin Paneli** görünür. Panelde:
+
+- **Genel Bakış:** kullanıcı, favori, izleme, yorum sayıları; en çok favorilenen/izlenen yapımlar
+- **Kullanıcılar:** arama, engelleme/engeli kaldırma, admin yapma, silme
+- **Yorumlar:** tüm yorumları görme, arama ve silme
+- **Film / Dizi:** TMDB'de olmayan yapımları ekleme, düzenleme, silme (ana sayfada en başta görünür)
+- **Ruh Hâli:** anahtar kelime → tür eşleşmeleri (ruh hâline göre önerileri etkiler)
+
+Admin hesabı oluşturmak veya şifresini sıfırlamak için (backend klasöründe):
+
+```bash
+node scripts/create-admin.js <kullanici_adi> <e-posta> <sifre>
+```
+
+E-posta zaten kayıtlıysa o hesap admin yapılır ve şifresi güncellenir.
+
 ## Notlar
 
-- Kişisel puanlar, notlar ve yorumlar şu an tarayıcıda (localStorage) ve kullanıcıya özel olarak saklanır.
-  Veritabanındaki `ratings` ve `comments` tabloları henüz kullanılmıyor.
+- Yorumlar veritabanında saklanır ve herkese açıktır. Kişisel puanlar ve notlar tarayıcıda (localStorage) kullanıcıya özel saklanır.

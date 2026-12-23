@@ -139,52 +139,35 @@ function createUserListController(listType) {
       client = await pool.connect();
       await client.query('BEGIN');
 
-      const existingCache = await client.query(
-        `SELECT tmdb_id
-         FROM movies_cache
+      // movies_cache anahtarı bazı kurulumlarda tmdb_id, bazılarında (tmdb_id, type).
+      // Önce aynı türdeki satır güncellenir; yoksa eklenir (çakışmada hiçbir şey yapılmaz).
+      // Farklı türdeki aynı kimlikli kayıt ve admin'in eklediği yapımlar ezilmez.
+      const cacheValues = [
+        parsed.item.id,
+        parsed.item.title,
+        parsed.item.mediaType,
+        JSON.stringify(parsed.item.genres),
+        parsed.item.posterPath,
+        parsed.item.releaseYear,
+      ];
+      const updatedCache = await client.query(
+        `UPDATE movies_cache
+         SET title = $2,
+             genres = $4::jsonb,
+             poster_path = $5,
+             release_year = $6,
+             updated_at = CURRENT_TIMESTAMP
          WHERE tmdb_id = $1
-         LIMIT 1`,
-        [parsed.item.id]
+           AND (type IN ('tv', 'dizi')) = ($3 = 'tv')
+           AND NOT COALESCE(is_custom, false)`,
+        cacheValues
       );
-
-      if (existingCache.rows.length === 0) {
+      if (!updatedCache.rowCount) {
         await client.query(
           `INSERT INTO movies_cache (tmdb_id, title, type, genres, poster_path, release_year)
            VALUES ($1, $2, $3, $4::jsonb, $5, $6)
-           ON CONFLICT (tmdb_id) DO UPDATE SET
-             title = EXCLUDED.title,
-             type = EXCLUDED.type,
-             genres = EXCLUDED.genres,
-             poster_path = EXCLUDED.poster_path,
-             release_year = EXCLUDED.release_year,
-             updated_at = CURRENT_TIMESTAMP`,
-          [
-            parsed.item.id,
-            parsed.item.title,
-            parsed.item.mediaType,
-            JSON.stringify(parsed.item.genres),
-            parsed.item.posterPath,
-            parsed.item.releaseYear,
-          ]
-        );
-      } else {
-        await client.query(
-          `UPDATE movies_cache
-           SET title = $2,
-               type = $3,
-               genres = $4::jsonb,
-               poster_path = $5,
-               release_year = $6,
-               updated_at = CURRENT_TIMESTAMP
-           WHERE tmdb_id = $1`,
-          [
-            parsed.item.id,
-            parsed.item.title,
-            parsed.item.mediaType,
-            JSON.stringify(parsed.item.genres),
-            parsed.item.posterPath,
-            parsed.item.releaseYear,
-          ]
+           ON CONFLICT DO NOTHING`,
+          cacheValues
         );
       }
 

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { IMAGE, getInitials } from '../lib/media';
+import { getInitials, imageUrl } from '../lib/media';
 
 export default function Poster({ path, title, year = '', genre = '', eager = false }) {
   const [failedPath, setFailedPath] = useState('');
-  const src = path && failedPath !== path ? `${IMAGE.poster}${path}` : '';
+  const src = path && failedPath !== path ? imageUrl(path) : '';
 
   if (!src) {
     return (

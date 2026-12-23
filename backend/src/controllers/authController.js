@@ -123,7 +123,7 @@ const register = async (req, res) => {
     const result = await pool.query(
       `INSERT INTO users (username, email, password_hash)
        VALUES ($1, $2, $3)
-       RETURNING id, username, email, created_at`,
+       RETURNING id, username, email, role, created_at`,
       [username.trim(), cleanEmail, passwordHash]
     );
 
@@ -160,7 +160,7 @@ const login = async (req, res) => {
 
   try {
     const result = await pool.query(
-      'SELECT id, username, email, password_hash, created_at FROM users WHERE email = $1',
+      'SELECT id, username, email, password_hash, role, is_banned, created_at FROM users WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -175,6 +175,10 @@ const login = async (req, res) => {
       return res.status(401).json({ message: 'E-posta veya sifre hatali.' });
     }
 
+    if (user.is_banned) {
+      return res.status(403).json({ message: 'Hesabiniz engellenmistir.' });
+    }
+
     const token = signToken(user);
 
     return res.status(200).json({
@@ -184,6 +188,7 @@ const login = async (req, res) => {
         id: user.id,
         username: user.username,
         email: user.email,
+        role: user.role || 'user',
         created_at: user.created_at,
       },
     });
@@ -197,7 +202,7 @@ const getMe = async (req, res) => {
 
   try {
     const result = await pool.query(
-      'SELECT id, username, email, created_at FROM users WHERE id = $1',
+      'SELECT id, username, email, role, created_at FROM users WHERE id = $1',
       [req.user.id]
     );
 
@@ -235,7 +240,7 @@ const updateMe = async (req, res) => {
       `UPDATE users
        SET username = $1
        WHERE id = $2
-       RETURNING id, username, email, created_at`,
+       RETURNING id, username, email, role, created_at`,
       [cleanUsername, req.user.id]
     );
 

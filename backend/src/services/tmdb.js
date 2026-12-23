@@ -11,6 +11,14 @@ function normalizePage(page) {
   return Math.min(500, Math.max(1, Number.isNaN(parsedPage) ? 1 : parsedPage));
 }
 
+// Admin'in eklediği yapımları listenin başına ekler (yalnızca ilk sayfada)
+async function withCustomItems(result, page = 1) {
+  if (page !== 1) return result;
+  const custom = (await movieCacheRepo.listCustom()).map(toCachedSearchItem);
+  if (!custom.length) return result;
+  return { ...result, items: [...custom, ...(result.items || [])] };
+}
+
 // .env dosyasındaki TMDB_API_KEY anahtarını alır
 function getApiKey() {
   const apiKey = process.env.TMDB_API_KEY;
@@ -44,9 +52,9 @@ async function fetchFromTmdb(endpoint, params = {}) {
 async function getTrending() {
   try {
     const data = await fetchFromTmdb('/trending/all/week');
-    return { items: data.results || [], source: 'tmdb' };
+    return withCustomItems({ items: data.results || [], source: 'tmdb' });
   } catch {
-    return { ...getFallbackCatalogPage(), source: 'fallback' };
+    return withCustomItems({ ...getFallbackCatalogPage(), source: 'fallback' });
   }
 }
 
@@ -95,15 +103,15 @@ async function getCatalogPage(page = 1) {
       }))
     ).sort((first, second) => (Number(second.popularity) || 0) - (Number(first.popularity) || 0));
     const totalPages = Math.max(...succeeded.map((data) => Number(data.total_pages) || 1));
-    return {
+    return withCustomItems({
       items,
       page: currentPage,
       totalPages,
       hasMore: currentPage < totalPages,
       source: succeeded.length === feeds.length ? 'tmdb' : 'partial',
-    };
+    }, currentPage);
   } catch {
-    return getFallbackCatalogPage(currentPage);
+    return withCustomItems(getFallbackCatalogPage(currentPage), currentPage);
   }
 }
 
@@ -120,8 +128,16 @@ function toCachedSearchItem(movie) {
     media_type: mediaType,
     genre_ids: genreIds,
     poster_path: movie.poster_path,
-    overview: '',
+    overview: movie.overview || '',
   };
+  if (movie.is_custom) {
+    item.is_custom = true;
+    item.backdrop_path = movie.backdrop_path || null;
+    item.trailer_url = movie.trailer_url || null;
+    item.runtime = movie.runtime ?? null;
+    item.director = movie.director ?? null;
+    if (movie.vote_average != null) item.vote_average = Number(movie.vote_average);
+  }
 
   if (mediaType === 'tv') item.name = movie.title;
   else item.title = movie.title;

@@ -26,7 +26,8 @@ import { EmptyState, ErrorState, SkeletonGrid, SkeletonHome } from './components
 import useAuth from './hooks/useAuth';
 import useFavorites from './hooks/useFavorites';
 import useWatchHistory from './hooks/useWatchHistory';
-import { getMood, getMoodMatch, rankForMood } from './lib/moods';
+import { getMood, getMoodMatch, loadMoodsFromApi, rankForMood } from './lib/moods';
+import AdminPanel from './components/AdminPanel';
 import { dedupe, getTitle, itemKey } from './lib/media';
 import { filterByGenre, GENRE_FILTERS } from './lib/genreFilters';
 import { rankPopularSeries } from './lib/mediaInsights';
@@ -275,6 +276,7 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authActionError, setAuthActionError] = useState('');
   const [surpriseMessage, setSurpriseMessage] = useState('');
+  const [moodsVersion, setMoodsVersion] = useState(0);
   const requestId = useRef(0);
   const loadingMoreRef = useRef(false);
   const drawerTriggerRef = useRef(null);
@@ -466,6 +468,17 @@ export default function App() {
     };
   }, []);
 
+  // Admin panelinden yönetilen ruh hâli eşleşmeleri (mood_map) açılışta yüklenir
+  useEffect(() => {
+    let active = true;
+    loadMoodsFromApi().then(() => {
+      if (active) setMoodsVersion((version) => version + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     const selectedMood = getMood(mood);
     if (selectedMood.id === 'tumu') return undefined;
@@ -491,7 +504,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [catalog, mood]);
+  }, [catalog, mood, moodsVersion]);
 
   const runSearch = useCallback(async (term) => {
     const trimmed = term.trim();
@@ -588,6 +601,12 @@ export default function App() {
     if (destination === 'notes') {
       setScrollTarget('');
       setView('notes');
+      return;
+    }
+    if (destination === 'admin') {
+      setScrollTarget('');
+      setView('admin');
+      window.scrollTo({ top: 0 });
       return;
     }
     if (destination === 'favorites' || destination === 'history') {
@@ -849,7 +868,14 @@ export default function App() {
       />
 
       <main>
-        {view === 'monthly-summary' ? (
+        {view === 'admin' ? (
+          <AdminPanel
+            user={user}
+            token={token}
+            authLoading={authLoading}
+            onRequireAuth={requireAuth}
+          />
+        ) : view === 'monthly-summary' ? (
           <MonthlyWatchSummary
             history={history}
             favoriteEntries={favoriteEntries}

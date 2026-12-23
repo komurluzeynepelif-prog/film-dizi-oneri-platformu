@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Poster from './Poster';
 import {
   IMAGE,
+  imageUrl,
   formatDate,
   getRating,
   getTitle,
@@ -32,7 +33,7 @@ export default function Hero({
   const dateLabel = formatDate(item.release_date || item.first_air_date);
   const backdropPath = item.backdrop_path || item.poster_path || '';
   const candidate = backdropPath
-    ? `${item.backdrop_path ? IMAGE.backdrop : IMAGE.poster}${backdropPath}`
+    ? imageUrl(backdropPath, item.backdrop_path ? IMAGE.backdrop : IMAGE.poster)
     : '';
   const src = candidate && failedSrc !== candidate ? candidate : '';
 

@@ -607,10 +607,46 @@ async function fetchFreshDetails(item, type, id) {
   return addCastWarning(details, errors);
 }
 
+function customDetails(item, record) {
+  const type = record.type === 'tv' ? 'tv' : getMediaType(item);
+  const genreIds = Array.isArray(record.genres)
+    ? record.genres.map((genre) => Number(genre?.id ?? genre)).filter(Number.isInteger)
+    : item.genre_ids || [];
+  const dateKey = type === 'tv' ? 'first_air_date' : 'release_date';
+  const details = {
+    ...item,
+    id: record.tmdb_id ?? item.id,
+    media_type: type,
+    is_custom: true,
+    overview: record.overview || item.overview || '',
+    poster_path: record.poster_path || item.poster_path || null,
+    backdrop_path: record.backdrop_path || item.backdrop_path || null,
+    trailer_url: record.trailer_url || item.trailer_url || null,
+    runtime: record.runtime ?? item.runtime ?? null,
+    director: record.director || item.director || null,
+    genre_ids: genreIds,
+  };
+  if (record.vote_average != null) details.vote_average = Number(record.vote_average);
+  if (type === 'tv') details.name = record.title || item.name;
+  else details.title = record.title || item.title;
+  if (!details[dateKey] && record.release_year) details[dateKey] = `${record.release_year}-01-01`;
+  return details;
+}
+
 export async function fetchMediaDetails(item) {
   if (!item || typeof item !== 'object') return null;
 
   const id = getTmdbId(item);
+  // Admin'in eklediği yapımlar (2 milyar ve üstü kimlikler) TMDB'de yoktur;
+  // ayrıntılar doğrudan MOODFLIX API'sinden alınır
+  if (item.is_custom || Number(id) >= 2000000000) {
+    try {
+      return customDetails(item, await fetchBackendDetail(id, getMediaType(item)));
+    } catch {
+      return { ...item, is_custom: true };
+    }
+  }
+
   const type = getMediaType(item);
   const titleKey = normalizeTitle(getTitleCandidates(item)[0] || 'untitled');
   const key = getCacheKey(type, id || titleKey);

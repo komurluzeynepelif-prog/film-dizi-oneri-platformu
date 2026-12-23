@@ -3,6 +3,12 @@ export const IMAGE = {
   backdrop: 'https://image.tmdb.org/t/p/w1280',
 };
 
+// TMDB görsel yolu (/abc.jpg) veya admin'in girdiği tam adres (https://...) için URL üretir
+export function imageUrl(path, base = IMAGE.poster) {
+  if (!path || typeof path !== 'string') return '';
+  return /^https?:\/\//i.test(path) ? path : `${base}${path}`;
+}
+
 export function normalizeList(list) {
   if (!Array.isArray(list)) return [];
   return list.map(normalizeItem).filter(Boolean);
