@@ -22,15 +22,19 @@ CREATE TABLE IF NOT EXISTS ratings (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   tmdb_id INTEGER NOT NULL REFERENCES movies_cache(tmdb_id) ON DELETE CASCADE,
+  media_type VARCHAR(20) NOT NULL DEFAULT 'movie'
+    CHECK (media_type IN ('movie', 'tv')),
   stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE (user_id, tmdb_id)
+  UNIQUE (user_id, tmdb_id, media_type)
 );
 
 CREATE TABLE IF NOT EXISTS comments (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   tmdb_id INTEGER NOT NULL REFERENCES movies_cache(tmdb_id) ON DELETE CASCADE,
+  media_type VARCHAR(20) NOT NULL DEFAULT 'movie'
+    CHECK (media_type IN ('movie', 'tv')),
   text TEXT NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -42,7 +46,9 @@ CREATE TABLE IF NOT EXISTS list_items (
   list_type VARCHAR(20) NOT NULL CHECK (list_type IN ('watched', 'favorite', 'watchlist')),
   watched_at TIMESTAMP,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE (user_id, tmdb_id, list_type)
+  media_type VARCHAR(20) NOT NULL DEFAULT 'movie'
+    CHECK (media_type IN ('movie', 'tv')),
+  UNIQUE (user_id, tmdb_id, list_type, media_type)
 );
 
 CREATE TABLE IF NOT EXISTS friendships (

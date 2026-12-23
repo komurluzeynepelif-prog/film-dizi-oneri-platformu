@@ -1,7 +1,8 @@
 import { getMediaCredits } from '../lib/mediaMetadata';
+import { API_BASE_URL } from '../lib/config';
 
 const TMDB_API_URL = 'https://api.themoviedb.org/3';
-const DISCOVERY_API_URL = 'http://localhost:5000/api/discovery';
+const DISCOVERY_API_URL = `${API_BASE_URL}/discovery`;
 const CACHE_PREFIX = 'moodflix_tmdb_detail_v1_';
 const CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
 const TMDB_API_KEY = import.meta.env?.VITE_TMDB_API_KEY?.trim();

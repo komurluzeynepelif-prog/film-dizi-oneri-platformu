@@ -7,6 +7,7 @@ import {
   getRating,
   getTypeLabel,
   getYear,
+  itemKey as getItemKey,
   scoreTone,
 } from '../lib/media';
 import { fetchMediaDetails } from '../api/tmdb';
@@ -101,6 +102,8 @@ export default function DetailPanel({
     (item.name && !item.title ? 'tv' : 'movie');
   const mediaId = item.tmdbId ?? item.tmdb_id ?? item.id ?? '';
   const itemKey = `${mediaType}:${mediaId}`;
+  // Puan ve yorumlar, aylık özet ve notlarla aynı anahtar biçimini (ör. "movie-550") kullanır
+  const storageMediaKey = getItemKey({ ...item, media_type: mediaType, id: mediaId });
   const authenticated = Boolean(user && token);
   const [detailState, setDetailState] = useState({
     key: '',
@@ -320,16 +323,18 @@ export default function DetailPanel({
           </section>
           {(authenticated || !authLoading) && (
             <MediaRating
-              key={`${itemKey}:${user?.id || 'guest'}`}
-              mediaKey={itemKey}
+              key={`${storageMediaKey}:${user?.id || 'guest'}`}
+              mediaKey={storageMediaKey}
+              userId={user?.id}
               authenticated={authenticated}
               onRequireAuth={onRequireAuth}
             />
           )}
           {(authenticated || !authLoading) && (
             <ReviewSection
-              key={`${item.id}:${user?.id || 'guest'}`}
-              mediaId={item.id ?? item.tmdbId ?? item.tmdb_id}
+              key={`${storageMediaKey}:${user?.id || 'guest'}`}
+              mediaKey={storageMediaKey}
+              userId={user?.id}
               authenticated={authenticated}
               onRequireAuth={onRequireAuth}
             />

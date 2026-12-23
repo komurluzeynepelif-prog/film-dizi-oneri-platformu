@@ -135,8 +135,10 @@ export const MOODS = [
   },
 ];
 
+let activeMoods = MOODS;
+
 export function getMood(id) {
-  return MOODS.find((mood) => mood.id === id) || MOODS[0];
+  return activeMoods.find((mood) => mood.id === id) || activeMoods[0];
 }
 
 export function moodRelevance(item, mood) {
@@ -156,7 +158,7 @@ export function getMoodMatch(item) {
   let bestMood = null;
   let bestScore = 0;
 
-  for (const mood of MOODS) {
+  for (const mood of activeMoods) {
     if (mood.id === 'tumu') continue;
     const score = moodRelevance(item, mood);
     if (score > bestScore) {
@@ -181,4 +183,52 @@ export function rankForMood(items, mood) {
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score)
     .map(({ item }) => item);
+}
+
+export function setRemoteMoodMappings(rows = []) {
+  if (!Array.isArray(rows) || rows.length === 0) return;
+
+  activeMoods = MOODS.map((mood) => {
+    const matched = rows.filter((row) => {
+      const label = String(row.mood_label || '').toLowerCase();
+      const kw = String(row.keyword || '').toLowerCase();
+      return (
+        (mood.id === 'aglamak' &&
+          (label.includes('duygusal') || kw.includes('agla') || kw.includes('ağla'))) ||
+        (mood.id === 'keyifli' &&
+          (label.includes('komedi') || kw.includes('gul') || kw.includes('gül'))) ||
+        (mood.id === 'gergin' &&
+          (label.includes('aksiyon') || label.includes('gerilim') || kw.includes('heyecan')))
+      );
+    });
+
+    if (!matched.length) return mood;
+
+    const dbGenres = matched.flatMap((row) =>
+      Array.isArray(row.genre_ids) ? row.genre_ids.map(Number).filter(Boolean) : []
+    );
+    const dbKeywords = matched
+      .map((row) => String(row.keyword || '').toLocaleLowerCase('tr-TR').trim())
+      .filter(Boolean);
+
+    return {
+      ...mood,
+      genres: Array.from(new Set([...mood.genres, ...dbGenres])),
+      keywords: Array.from(new Set([...mood.keywords, ...dbKeywords])),
+    };
+  });
+}
+
+export async function loadMoodsFromApi(apiBaseUrl = '') {
+  try {
+    const res = await fetch(`${apiBaseUrl}/api/discovery/moods`);
+    if (!res.ok) return activeMoods;
+    const data = await res.json();
+    if (Array.isArray(data?.moods)) {
+      setRemoteMoodMappings(data.moods);
+    }
+  } catch {
+    // Bağlantı kesilirse sabit MOODS listesi korunur
+  }
+  return activeMoods;
 }

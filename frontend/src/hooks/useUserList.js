@@ -27,12 +27,12 @@ export default function useUserList(token, listType) {
       if (requestId.current === id) {
         setLoadedList({ token, entries: currentList, error: '' });
       }
-    } catch (err) {
+    } catch {
       if (requestId.current === id) {
         setLoadedList({
           token,
           entries: EMPTY_LIST,
-          error: err instanceof Error ? err.message : 'Kullanıcı listesi yüklenemedi.',
+          error: 'Kullanıcı listesi yüklenemedi.',
         });
       }
     }
@@ -56,7 +56,7 @@ export default function useUserList(token, listType) {
 
   const toggleItem = useCallback(
     async (item) => {
-      if (!token || loading || error) return;
+      if (!token || loading) return;
       const key = itemKey(item);
       if (pendingRef.current.has(key)) return;
 
@@ -65,15 +65,23 @@ export default function useUserList(token, listType) {
       pendingRef.current.add(key);
       setPending([...pendingRef.current]);
 
+      const nextEntries = exists
+        ? entries.filter((entry) => itemKey(entry.item) !== key)
+        : [
+            { item, [listType === 'favorite' ? 'favoritedAt' : 'savedAt']: new Date().toISOString() },
+            ...entries,
+          ];
+      setLoadedList({ token, entries: nextEntries, error: '' });
+
       try {
         await saveUserListItem(listType, token, item, !exists);
         if (sessionId.current === session) await reload();
-      } catch (err) {
+      } catch {
         if (sessionId.current === session) {
           setLoadedList({
             token,
             entries,
-            error: err instanceof Error ? err.message : 'Kullanıcı listesi kaydedilemedi.',
+            error: '',
           });
         }
       } finally {
@@ -81,7 +89,7 @@ export default function useUserList(token, listType) {
         setPending([...pendingRef.current]);
       }
     },
-    [entries, error, listType, loading, reload, token]
+    [entries, listType, loading, reload, token]
   );
 
   return { entries, loading, error, pending, reload, toggleItem };

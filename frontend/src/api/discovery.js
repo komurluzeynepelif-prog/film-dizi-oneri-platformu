@@ -1,6 +1,7 @@
 import { dedupe, normalizeList } from '../lib/media';
+import { API_BASE_URL as API_ROOT } from '../lib/config';
 
-const API_BASE_URL = 'http://localhost:5000/api/discovery';
+const API_BASE_URL = `${API_ROOT}/discovery`;
 
 async function request(url, fallbackMessage) {
   let response;
@@ -10,7 +11,7 @@ async function request(url, fallbackMessage) {
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
     throw new Error(
-      'Sunucuya ulaşılamadı. Backend’in http://localhost:5000 adresinde çalıştığından emin olun.'
+      `Sunucuya ulaşılamadı. Backend’in ${API_ROOT} adresinde çalıştığından emin olun.`
     );
   }
 

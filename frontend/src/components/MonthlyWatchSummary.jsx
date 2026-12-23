@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getTitle, itemKey } from '../lib/media';
 import { getMoodMatch } from '../lib/moods';
 import { getGenreNames } from '../lib/mediaMetadata';
-
-const NOTE_STORAGE_PREFIX = 'moodflix_personal_note_v1_';
-const RATING_STORAGE_PREFIX = 'moodflix_personal_rating_v1_';
+import {
+  getPersonalStorageKey,
+  NOTE_STORAGE_PREFIX,
+  RATING_STORAGE_PREFIX,
+} from '../lib/personalStorage';
 const PERIOD_LENGTH = 30 * 24 * 60 * 60 * 1000;
 
 function getEntryTime(entry, dateKeys) {
@@ -35,6 +37,7 @@ function buildWrappedData({
   favoriteEntries,
   knownItems,
   authenticated,
+  userId,
   periodStart,
 }) {
   const now = Date.now();
@@ -61,13 +64,17 @@ function buildWrappedData({
   if (authenticated) {
     try {
       ratingCandidates.forEach((item, key) => {
-        const note = window.localStorage.getItem(`${NOTE_STORAGE_PREFIX}${key}`);
+        const note = window.localStorage.getItem(
+          getPersonalStorageKey(NOTE_STORAGE_PREFIX, userId, key)
+        );
         if (note?.trim()) {
           notedItems.push(item);
           itemMap.set(key, item);
         }
 
-        const storedRating = window.localStorage.getItem(`${RATING_STORAGE_PREFIX}${key}`);
+        const storedRating = window.localStorage.getItem(
+          getPersonalStorageKey(RATING_STORAGE_PREFIX, userId, key)
+        );
         if (storedRating === null) return;
         const rating = Number(storedRating);
         if (Number.isInteger(rating) && rating >= 1 && rating <= 10) {
@@ -221,6 +228,7 @@ export default function MonthlyWatchSummary({
   periodStart,
   loading,
   authenticated,
+  userId,
   error,
   onSignIn,
   isModal = false,
@@ -235,9 +243,10 @@ export default function MonthlyWatchSummary({
         favoriteEntries: Array.isArray(favoriteEntries) ? favoriteEntries : [],
         knownItems: Array.isArray(knownItems) ? knownItems : [],
         authenticated,
+        userId,
         periodStart,
       }),
-    [authenticated, favoriteEntries, history, knownItems, periodStart]
+    [authenticated, favoriteEntries, history, knownItems, periodStart, userId]
   );
 
   useEffect(() => {

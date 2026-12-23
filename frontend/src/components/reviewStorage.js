@@ -1,12 +1,11 @@
-function getStorageKey(mediaId) {
-  if (mediaId === null || mediaId === undefined || String(mediaId).trim() === '') {
-    throw new Error('Yorumlar için geçerli bir içerik kimliği gerekli.');
-  }
-  return `moodflix_reviews_${mediaId}`;
+import { getPersonalStorageKey, REVIEW_STORAGE_PREFIX } from '../lib/personalStorage';
+
+function getStorageKey(userId, mediaKey) {
+  return getPersonalStorageKey(REVIEW_STORAGE_PREFIX, userId, mediaKey);
 }
 
-export function readReviews(mediaId) {
-  const storedReviews = window.localStorage.getItem(getStorageKey(mediaId));
+export function readReviews(userId, mediaKey) {
+  const storedReviews = window.localStorage.getItem(getStorageKey(userId, mediaKey));
   if (!storedReviews) return [];
 
   const reviews = JSON.parse(storedReviews);
@@ -25,13 +24,13 @@ export function readReviews(mediaId) {
   return reviews;
 }
 
-export function writeReviews(mediaId, reviews) {
-  window.localStorage.setItem(getStorageKey(mediaId), JSON.stringify(reviews));
+export function writeReviews(userId, mediaKey, reviews) {
+  window.localStorage.setItem(getStorageKey(userId, mediaKey), JSON.stringify(reviews));
 }
 
-export function deleteReview(mediaId, reviewId) {
-  const reviews = readReviews(mediaId);
+export function deleteReview(userId, mediaKey, reviewId) {
+  const reviews = readReviews(userId, mediaKey);
   const updatedReviews = reviews.filter((review) => review.id !== reviewId);
-  writeReviews(mediaId, updatedReviews);
+  writeReviews(userId, mediaKey, updatedReviews);
   return updatedReviews;
 }

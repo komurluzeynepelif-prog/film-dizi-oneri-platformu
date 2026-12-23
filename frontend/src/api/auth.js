@@ -1,4 +1,5 @@
-const API_BASE_URL = 'http://localhost:5000/api';
+import { API_BASE_URL } from '../lib/config';
+
 const AUTH_TOKEN_KEY = 'perde.auth-token';
 
 async function request(path, { method = 'GET', token, body } = {}) {

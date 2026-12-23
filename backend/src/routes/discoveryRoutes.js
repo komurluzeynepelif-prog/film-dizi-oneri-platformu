@@ -9,5 +9,6 @@ router.get('/catalog', discoveryController.getCatalog);
 router.get('/popular', discoveryController.getPopular);
 router.get('/search', discoveryController.search);
 router.get('/movies/:tmdbId', discoveryController.getMovieById);
+router.get('/moods', discoveryController.getMoods);
 
 module.exports = router;

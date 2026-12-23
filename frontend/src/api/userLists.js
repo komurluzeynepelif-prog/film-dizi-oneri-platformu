@@ -1,6 +1,6 @@
 import { normalizeList } from '../lib/media';
+import { API_BASE_URL } from '../lib/config';
 
-const API_BASE_URL = 'http://localhost:5000/api';
 const LIST_CONFIG = {
   watched: { path: '/watch-history', dateKey: 'watchedAt' },
   favorite: { path: '/favorites', dateKey: 'favoritedAt' },
@@ -59,13 +59,40 @@ export function saveUserListItem(listType, token, item, save) {
   if (!config) throw new Error('Bilinmeyen kullanıcı listesi.');
 
   if (!save) {
-    return request(`${config.path}/${encodeURIComponent(item.id)}`, token, {
-      method: 'DELETE',
-    });
+    const mediaType = item?.media_type === 'tv' ? 'tv' : 'movie';
+    return request(
+      `${config.path}/${encodeURIComponent(item.id)}?mediaType=${encodeURIComponent(mediaType)}`,
+      token,
+      { method: 'DELETE' }
+    );
   }
 
   return request(config.path, token, {
     method: 'POST',
     body: JSON.stringify({ item }),
   });
+}
+
+export async function fetchRating(tmdbId, mediaType, token, signal) {
+  const data = await request(
+    `/ratings/${encodeURIComponent(tmdbId)}?mediaType=${encodeURIComponent(mediaType)}`,
+    token,
+    { method: 'GET', signal }
+  );
+  return data.rating || null;
+}
+
+export function saveRating(tmdbId, mediaType, stars, token) {
+  return request('/ratings', token, {
+    method: 'POST',
+    body: JSON.stringify({ tmdbId, mediaType, stars }),
+  }).then((data) => data.rating);
+}
+
+export function deleteRating(tmdbId, mediaType, token) {
+  return request(
+    `/ratings/${encodeURIComponent(tmdbId)}?mediaType=${encodeURIComponent(mediaType)}`,
+    token,
+    { method: 'DELETE' }
+  );
 }

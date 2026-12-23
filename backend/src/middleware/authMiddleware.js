@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const { jwtSecret } = require('../config/env');
 
 const authMiddleware = (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -7,10 +8,17 @@ const authMiddleware = (req, res, next) => {
     return res.status(401).json({ message: 'Yetkilendirme tokeni bulunamadi.' });
   }
 
-  const token = authHeader.split(' ')[1];
+  if (!jwtSecret) {
+    return res.status(503).json({ message: 'Sunucuda JWT_SECRET ayarı eksik.' });
+  }
+
+  const token = authHeader.slice('Bearer '.length).trim();
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, jwtSecret);
+    if (!decoded || typeof decoded !== 'object' || !Number.isInteger(decoded.id)) {
+      return res.status(401).json({ message: 'Gecersiz veya suresi dolmus token.' });
+    }
     req.user = decoded; // { id, username, email }
     next();
   } catch {

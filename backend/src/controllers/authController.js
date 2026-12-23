@@ -1,6 +1,40 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
+const { jwtSecret } = require('../config/env');
+
+const USERNAME_MAX_LENGTH = 50;
+const EMAIL_MAX_LENGTH = 120;
+const PASSWORD_MIN_LENGTH = 6;
+// bcrypt yalnızca ilk 72 baytı dikkate alır; daha uzun şifreler sessizce kesilmesin
+const PASSWORD_MAX_BYTES = 72;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateUsername(username) {
+  if (typeof username !== 'string' || !username.trim()) {
+    return 'Kullanici adi zorunludur.';
+  }
+  if (username.trim().length > USERNAME_MAX_LENGTH) {
+    return `Kullanici adi en fazla ${USERNAME_MAX_LENGTH} karakter olabilir.`;
+  }
+  return '';
+}
+
+function signToken(user) {
+  return jwt.sign(
+    { id: user.id, username: user.username, email: user.email },
+    jwtSecret,
+    { expiresIn: '7d' }
+  );
+}
+
+function rejectIfJwtSecretIsMissing(res) {
+  if (jwtSecret) return false;
+  res.status(503).json({
+    message: 'Sunucuda JWT_SECRET ayarı eksik. backend/.env dosyasına JWT_SECRET ekleyin.',
+  });
+  return true;
+}
 
 const DATABASE_ERROR_CODES = new Set([
   'ECONNREFUSED',
@@ -54,15 +88,29 @@ const register = async (req, res) => {
     return res.status(400).json({ message: 'Kullanici adi, e-posta ve sifre zorunludur.' });
   }
 
-  if (password.length < 6) {
-    return res.status(400).json({ message: 'Sifre en az 6 karakter olmalidir.' });
+  const usernameError = validateUsername(username);
+  if (usernameError) {
+    return res.status(400).json({ message: usernameError });
   }
+
+  const cleanEmail = email.toLowerCase().trim();
+  if (cleanEmail.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(cleanEmail)) {
+    return res.status(400).json({ message: 'Gecerli bir e-posta adresi girin.' });
+  }
+
+  if (password.length < PASSWORD_MIN_LENGTH) {
+    return res.status(400).json({ message: `Sifre en az ${PASSWORD_MIN_LENGTH} karakter olmalidir.` });
+  }
+  if (Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_BYTES) {
+    return res.status(400).json({ message: 'Sifre cok uzun (en fazla 72 bayt).' });
+  }
+  if (rejectIfJwtSecretIsMissing(res)) return;
   if (rejectIfDatabaseIsNotConfigured(res, 'Register')) return;
 
   try {
     const existingUser = await pool.query(
       'SELECT id FROM users WHERE email = $1 OR username = $2',
-      [email.toLowerCase().trim(), username.trim()]
+      [cleanEmail, username.trim()]
     );
 
     if (existingUser.rows.length > 0) {
@@ -76,15 +124,11 @@ const register = async (req, res) => {
       `INSERT INTO users (username, email, password_hash)
        VALUES ($1, $2, $3)
        RETURNING id, username, email, created_at`,
-      [username.trim(), email.toLowerCase().trim(), passwordHash]
+      [username.trim(), cleanEmail, passwordHash]
     );
 
     const user = result.rows[0];
-    const token = jwt.sign(
-      { id: user.id, username: user.username, email: user.email },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
+    const token = signToken(user);
 
     return res.status(201).json({
       message: 'Kayit basarili.',
@@ -92,6 +136,10 @@ const register = async (req, res) => {
       user,
     });
   } catch (error) {
+    // İki istek aynı anda aynı e-posta/kullanıcı adıyla gelirse UNIQUE kısıtı devreye girer
+    if (error?.code === '23505') {
+      return res.status(409).json({ message: 'Bu e-posta veya kullanici adi zaten kullanimda.' });
+    }
     return respondWithAuthError(res, 'Register', error);
   }
 };
@@ -107,6 +155,7 @@ const login = async (req, res) => {
   ) {
     return res.status(400).json({ message: 'E-posta ve sifre zorunludur.' });
   }
+  if (rejectIfJwtSecretIsMissing(res)) return;
   if (rejectIfDatabaseIsNotConfigured(res, 'Login')) return;
 
   try {
@@ -126,11 +175,7 @@ const login = async (req, res) => {
       return res.status(401).json({ message: 'E-posta veya sifre hatali.' });
     }
 
-    const token = jwt.sign(
-      { id: user.id, username: user.username, email: user.email },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
+    const token = signToken(user);
 
     return res.status(200).json({
       message: 'Giris basarili.',
@@ -166,10 +211,11 @@ const getMe = async (req, res) => {
   }
 };
 const updateMe = async (req, res) => {
-  const { username } = req.body;
+  const { username } = req.body || {};
 
-  if (!username || !username.trim()) {
-    return res.status(400).json({ message: 'Kullanici adi zorunludur.' });
+  const usernameError = validateUsername(username);
+  if (usernameError) {
+    return res.status(400).json({ message: usernameError });
   }
 
   const cleanUsername = username.trim();
@@ -197,11 +243,17 @@ const updateMe = async (req, res) => {
       return res.status(404).json({ message: 'Kullanici bulunamadi.' });
     }
 
+    const user = result.rows[0];
     return res.status(200).json({
       message: 'Profil guncellendi.',
-      user: result.rows[0],
+      user,
+      // Token içinde kullanıcı adı da taşındığı için güncel bir token döndürülür
+      ...(jwtSecret ? { token: signToken(user) } : {}),
     });
   } catch (error) {
+    if (error?.code === '23505') {
+      return res.status(409).json({ message: 'Bu kullanici adi zaten kullanimda.' });
+    }
     return respondWithAuthError(res, 'UpdateMe', error);
   }
 };

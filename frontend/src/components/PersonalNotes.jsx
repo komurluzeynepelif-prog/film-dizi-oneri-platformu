@@ -2,8 +2,8 @@ import { useMemo, useRef, useState } from 'react';
 import { getTitle, getTypeLabel, getYear, itemKey } from '../lib/media';
 import { getMoodMatch } from '../lib/moods';
 import { getGenreNames } from '../lib/mediaMetadata';
+import { getPersonalStorageKey, NOTE_STORAGE_PREFIX } from '../lib/personalStorage';
 
-const NOTE_STORAGE_PREFIX = 'moodflix_personal_note_v1_';
 const QUICK_EMOJIS = ['🎬', '🔥', '😱', '🤯', '😭', '😂', '✨', '❤️', '👏', '🍿'];
 const NOTE_PALETTES = [
   { accent: '#e65f76', wash: 'rgba(126, 19, 49, 0.3)' },
@@ -42,8 +42,8 @@ const GENRE_PALETTES = [
   },
 ];
 
-function getNoteStorageKey(item) {
-  return `${NOTE_STORAGE_PREFIX}${itemKey(item)}`;
+function getNoteStorageKey(userId, item) {
+  return getPersonalStorageKey(NOTE_STORAGE_PREFIX, userId, itemKey(item));
 }
 
 function getNotePalette(item) {
@@ -90,6 +90,7 @@ export default function PersonalNotes({
   loading,
   error,
   authenticated,
+  userId,
   onRequireAuth,
   onRetry,
 }) {
@@ -117,7 +118,7 @@ export default function PersonalNotes({
     try {
       items.forEach((entry) => {
         const key = itemKey(entry.item);
-        const note = window.localStorage.getItem(getNoteStorageKey(entry.item));
+        const note = window.localStorage.getItem(getNoteStorageKey(userId, entry.item));
         if (note !== null) storedNotes[key] = note;
       });
       return { loadedNotes: storedNotes, storageError: '' };
@@ -127,7 +128,7 @@ export default function PersonalNotes({
         storageError: 'Notlar yüklenemedi. Tarayıcı depolama alanı kontrol edilmelidir.',
       };
     }
-  }, [authenticated, items]);
+  }, [authenticated, items, userId]);
   const notesByKey = useMemo(
     () => ({ ...loadedNotes, ...savedNotes }),
     [loadedNotes, savedNotes]
@@ -147,7 +148,7 @@ export default function PersonalNotes({
     if (!selectedItem) return;
 
     try {
-      window.localStorage.setItem(getNoteStorageKey(selectedItem), draft);
+      window.localStorage.setItem(getNoteStorageKey(userId, selectedItem), draft);
       setSavedNotes((current) => ({ ...current, [selectedKey]: draft }));
       setSaveError('');
       setMessage('Notun bu yapım için kaydedildi.');

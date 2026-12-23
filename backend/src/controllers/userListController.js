@@ -63,7 +63,8 @@ function parseItem(value) {
 }
 
 function toListEntry(row, dateKey) {
-  const mediaType = row.type === 'tv' || row.type === 'dizi' ? 'tv' : 'movie';
+  const mediaType =
+    row.media_type === 'tv' || row.type === 'tv' || row.type === 'dizi' ? 'tv' : 'movie';
   const genres = Array.isArray(row.genres) ? row.genres : [];
   const genreIds = genres
     .map((genre) => (typeof genre === 'number' ? genre : Number(genre?.id)))
@@ -105,6 +106,7 @@ function createUserListController(listType) {
     try {
       const result = await pool.query(
         `SELECT m.tmdb_id, m.title, m.type, m.genres, m.poster_path, m.release_year,
+                li.media_type,
                 ${config.savedAt} AS saved_at
          FROM list_items li
          JOIN movies_cache m ON m.tmdb_id = li.tmdb_id
@@ -137,34 +139,103 @@ function createUserListController(listType) {
       client = await pool.connect();
       await client.query('BEGIN');
 
-      await client.query(
-        `INSERT INTO movies_cache (tmdb_id, title, type, genres, poster_path, release_year)
-         VALUES ($1, $2, $3, $4::jsonb, $5, $6)
-         ON CONFLICT (tmdb_id) DO NOTHING`,
-        [
-          parsed.item.id,
-          parsed.item.title,
-          parsed.item.mediaType,
-          JSON.stringify(parsed.item.genres),
-          parsed.item.posterPath,
-          parsed.item.releaseYear,
-        ]
+      const existingCache = await client.query(
+        `SELECT tmdb_id
+         FROM movies_cache
+         WHERE tmdb_id = $1
+         LIMIT 1`,
+        [parsed.item.id]
       );
+
+      if (existingCache.rows.length === 0) {
+        await client.query(
+          `INSERT INTO movies_cache (tmdb_id, title, type, genres, poster_path, release_year)
+           VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+           ON CONFLICT (tmdb_id) DO UPDATE SET
+             title = EXCLUDED.title,
+             type = EXCLUDED.type,
+             genres = EXCLUDED.genres,
+             poster_path = EXCLUDED.poster_path,
+             release_year = EXCLUDED.release_year,
+             updated_at = CURRENT_TIMESTAMP`,
+          [
+            parsed.item.id,
+            parsed.item.title,
+            parsed.item.mediaType,
+            JSON.stringify(parsed.item.genres),
+            parsed.item.posterPath,
+            parsed.item.releaseYear,
+          ]
+        );
+      } else {
+        await client.query(
+          `UPDATE movies_cache
+           SET title = $2,
+               type = $3,
+               genres = $4::jsonb,
+               poster_path = $5,
+               release_year = $6,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE tmdb_id = $1`,
+          [
+            parsed.item.id,
+            parsed.item.title,
+            parsed.item.mediaType,
+            JSON.stringify(parsed.item.genres),
+            parsed.item.posterPath,
+            parsed.item.releaseYear,
+          ]
+        );
+      }
 
       const watchedAtValue = listType === 'watched' ? new Date().toISOString() : null;
-
-      await client.query(
-        `INSERT INTO list_items (user_id, tmdb_id, list_type, watched_at)
-         VALUES ($1, $2, $3::text, $4::timestamptz)
-         ON CONFLICT (user_id, tmdb_id, list_type)
-         DO UPDATE SET
-           watched_at = COALESCE($4::timestamptz, list_items.watched_at),
-           created_at = CASE
-             WHEN list_items.list_type = 'favorite' THEN CURRENT_TIMESTAMP
-             ELSE list_items.created_at
-           END`,
-        [req.user.id, parsed.item.id, listType, watchedAtValue]
+      const existing = await client.query(
+        `SELECT id
+         FROM list_items
+         WHERE user_id = $1
+           AND tmdb_id = $2
+           AND list_type = $3::text
+           AND media_type = $4::text
+         LIMIT 1`,
+        [req.user.id, parsed.item.id, listType, parsed.item.mediaType]
       );
+
+      if (existing.rows.length > 0) {
+        await client.query(
+          `UPDATE list_items
+           SET watched_at = COALESCE($1::timestamptz, watched_at),
+               created_at = CASE
+                 WHEN list_type = 'favorite' THEN CURRENT_TIMESTAMP
+                 ELSE created_at
+               END
+           WHERE id = $2`,
+          [watchedAtValue, existing.rows[0].id]
+        );
+      } else {
+        try {
+          await client.query(
+            `INSERT INTO list_items (user_id, tmdb_id, list_type, watched_at, media_type)
+             VALUES ($1, $2, $3::text, $4::timestamptz, $5::text)`,
+            [req.user.id, parsed.item.id, listType, watchedAtValue, parsed.item.mediaType]
+          );
+        } catch (insertError) {
+          if (insertError.code !== '23505') throw insertError;
+
+          await client.query(
+            `UPDATE list_items
+             SET watched_at = COALESCE($1::timestamptz, watched_at),
+                 created_at = CASE
+                   WHEN list_type = 'favorite' THEN CURRENT_TIMESTAMP
+                   ELSE created_at
+                 END
+             WHERE user_id = $2
+               AND tmdb_id = $3
+               AND list_type = $4::text
+               AND media_type = $5::text`,
+            [watchedAtValue, req.user.id, parsed.item.id, listType, parsed.item.mediaType]
+          );
+        }
+      }
 
       await client.query('COMMIT');
       return res.status(200).json({ saved: true });
@@ -176,7 +247,12 @@ function createUserListController(listType) {
           console.error(`[${listType}] ROLLBACK hatasi:`, rollbackError.message);
         }
       }
-      console.error(`[${listType}] addItem hatasi:`, error.code || '', error.message);
+      console.error(
+        `[${listType}] addItem hatasi:`,
+        error.code || '',
+        error.message,
+        error.stack || ''
+      );
       return res.status(500).json({ message: 'Kullanici listesi kaydedilemedi.' });
     } finally {
       if (client) client.release();
@@ -189,16 +265,26 @@ function createUserListController(listType) {
     }
 
     const tmdbId = Number(req.params.tmdbId);
+    const mediaType =
+      req.query.mediaType === 'tv' ? 'tv' : req.query.mediaType === 'movie' ? 'movie' : null;
     if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
       return res.status(400).json({ message: 'Gecersiz TMDB ID.' });
     }
 
     try {
-      await pool.query(
-        `DELETE FROM list_items
-         WHERE user_id = $1 AND tmdb_id = $2 AND list_type = $3::text`,
-        [req.user.id, tmdbId, listType]
-      );
+      if (mediaType) {
+        await pool.query(
+          `DELETE FROM list_items
+           WHERE user_id = $1 AND tmdb_id = $2 AND list_type = $3::text AND media_type = $4::text`,
+          [req.user.id, tmdbId, listType, mediaType]
+        );
+      } else {
+        await pool.query(
+          `DELETE FROM list_items
+           WHERE user_id = $1 AND tmdb_id = $2 AND list_type = $3::text`,
+          [req.user.id, tmdbId, listType]
+        );
+      }
       return res.status(200).json({ removed: true });
     } catch (error) {
       console.error(`[${listType}] removeItem hatasi:`, error.code || '', error.message);

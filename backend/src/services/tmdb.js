@@ -4,6 +4,7 @@ const movieCacheRepo = require('../repositories/movieCacheRepository');
 const { getSearchQueryVariants } = require('../utils/searchText');
 
 const SEARCH_PAGE_SIZE = 20;
+const TMDB_TIMEOUT_MS = 8000;
 
 function normalizePage(page) {
   const parsedPage = Number.parseInt(page, 10);
@@ -31,7 +32,8 @@ async function fetchFromTmdb(endpoint, params = {}) {
     }
   }
 
-  const response = await fetch(url.toString());
+  // TMDB yanıt vermezse istek sonsuza kadar beklemesin; yedek katalog devreye girsin
+  const response = await fetch(url.toString(), { signal: AbortSignal.timeout(TMDB_TIMEOUT_MS) });
   if (!response.ok) {
     throw new Error(`TMDB hatasi (${response.status}): ${endpoint}`);
   }
@@ -48,12 +50,17 @@ async function getTrending() {
   }
 }
 
+// Popüler filmleri getirir; TMDB'ye ulaşılamazsa örnek katalogdaki filmler döner
 async function getPopular(page = 1) {
-  const data = await fetchFromTmdb('/movie/popular', { page });
-  return data.results || [];
+  try {
+    const data = await fetchFromTmdb('/movie/popular', { page: normalizePage(page) });
+    return (data.results || []).map((item) => ({ ...item, media_type: 'movie' }));
+  } catch {
+    return getFallbackCatalogPage().items.filter((item) => item.media_type === 'movie');
+  }
 }
 
-// Arama kutusuna yazılan kelimeye göre film/dizi arar
+// Film ve dizi keşif listelerini birleştirerek katalog sayfası oluşturur
 async function getCatalogPage(page = 1) {
   const currentPage = normalizePage(page);
   const feeds = [

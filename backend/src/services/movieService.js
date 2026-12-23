@@ -15,9 +15,11 @@ async function fetchMovieDetailsFromTmdb(tmdbId, type = 'movie') {
   url.searchParams.set('language', 'tr-TR');
   url.searchParams.set('append_to_response', 'credits');
 
-  const response = await fetch(url.toString());
+  const response = await fetch(url.toString(), { signal: AbortSignal.timeout(8000) });
   if (!response.ok) {
-    throw new Error(`TMDB detay hatasi (${response.status})`);
+    const error = new Error(`TMDB detay hatasi (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
 
   const data = await response.json();
@@ -38,21 +40,30 @@ async function fetchMovieDetailsFromTmdb(tmdbId, type = 'movie') {
     director: directorObj ? directorObj.name : null,
     genres: data.genres || [],
     poster_path: data.poster_path || null,
-    release_year: rawDate ? Number(rawDate.slice(0, 4)) : null,
+    release_year: /^\d{4}/.test(rawDate) ? Number(rawDate.slice(0, 4)) : null,
   };
 }
 
 // Önce önbelleğe bakar, yoksa TMDB'den çekip kaydeder
 async function getOrCacheMovie(tmdbId, type = 'movie') {
-  const cached = await movieCacheRepo.findByTmdbId(tmdbId);
-  if (cached) {
+  const cached = await movieCacheRepo.findByTmdbId(tmdbId, type);
+  // Favori/izleme listesine eklenirken kaydedilen satırlarda süre ve yönetmen bulunmaz;
+  // bu durumda detaylar TMDB'den tamamlanır
+  const hasDetails = cached && (cached.runtime !== null || cached.director !== null);
+  if (cached && hasDetails) {
     return {
       from_cache: true,
       movie: cached,
     };
   }
 
-  const details = await fetchMovieDetailsFromTmdb(tmdbId, type);
+  let details;
+  try {
+    details = await fetchMovieDetailsFromTmdb(tmdbId, type);
+  } catch (error) {
+    if (cached) return { from_cache: true, movie: cached };
+    throw error;
+  }
   const saved = await movieCacheRepo.upsertMovie(details);
 
   return {

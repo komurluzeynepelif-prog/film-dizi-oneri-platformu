@@ -1,5 +1,5 @@
 const { Pool } = require('pg');
-require('dotenv').config();
+require('./env');
 
 const connectionString = process.env.DATABASE_URL?.trim();
 let databaseHost = '';
@@ -28,13 +28,117 @@ const pool = new Pool({
 });
 pool.databaseConfigured = Boolean(connectionString);
 
+let connectionLogged = false;
 pool.on('connect', () => {
+  if (connectionLogged) return;
+  connectionLogged = true;
   console.log('PostgreSQL baglantisi kuruldu.');
 });
 
+// Boşta bekleyen bir bağlantı koptuğunda (ör. Supabase bağlantıyı kapattığında)
+// sunucunun tamamen kapanmaması için hata yalnızca loglanır; havuz bir sonraki
+// sorguda yeni bağlantı açar.
 pool.on('error', (err) => {
-  console.error('Beklenmeyen PostgreSQL hatasi:', err);
-  process.exit(-1);
+  console.error('Beklenmeyen PostgreSQL hatasi:', err.code || '', err.message);
 });
 
+async function ensureListItemsSchema() {
+  if (!pool.databaseConfigured) return;
+
+  await pool.query(`
+    ALTER TABLE list_items
+      ADD COLUMN IF NOT EXISTS media_type VARCHAR(20);
+
+    UPDATE list_items li
+    SET media_type = CASE
+      WHEN lower(coalesce(m.type, '')) IN ('tv', 'dizi') THEN 'tv'
+      ELSE 'movie'
+    END
+    FROM movies_cache m
+    WHERE li.media_type IS NULL
+      AND m.tmdb_id = li.tmdb_id;
+
+    UPDATE list_items
+    SET media_type = 'movie'
+    WHERE media_type IS NULL;
+
+    ALTER TABLE list_items
+      ALTER COLUMN media_type SET NOT NULL;
+
+    ALTER TABLE list_items
+      DROP CONSTRAINT IF EXISTS list_items_user_id_tmdb_id_list_type_key;
+
+    ALTER TABLE list_items
+      DROP CONSTRAINT IF EXISTS list_items_media_type_check;
+
+    ALTER TABLE list_items
+      ADD CONSTRAINT list_items_media_type_check
+      CHECK (media_type IN ('movie', 'tv'));
+
+    ALTER TABLE list_items
+      DROP CONSTRAINT IF EXISTS list_items_user_id_tmdb_id_list_type_media_type_key;
+
+    DELETE FROM list_items duplicate
+    USING list_items kept
+    WHERE duplicate.id > kept.id
+      AND duplicate.user_id = kept.user_id
+      AND duplicate.tmdb_id = kept.tmdb_id
+      AND duplicate.list_type = kept.list_type
+      AND duplicate.media_type = kept.media_type;
+
+    ALTER TABLE list_items
+      ADD CONSTRAINT list_items_user_id_tmdb_id_list_type_media_type_key
+      UNIQUE (user_id, tmdb_id, list_type, media_type);
+
+    DROP INDEX IF EXISTS list_items_user_tmdb_list_media_uq;
+    CREATE UNIQUE INDEX list_items_user_tmdb_list_media_uq
+      ON list_items (user_id, tmdb_id, list_type, media_type);
+
+      ALTER TABLE ratings
+        ADD COLUMN IF NOT EXISTS media_type VARCHAR(20);
+
+      UPDATE ratings
+      SET media_type = 'movie'
+      WHERE media_type IS NULL;
+
+      ALTER TABLE ratings
+        ALTER COLUMN media_type SET NOT NULL;
+
+      ALTER TABLE ratings
+        DROP CONSTRAINT IF EXISTS ratings_media_type_check;
+
+      ALTER TABLE ratings
+        ADD CONSTRAINT ratings_media_type_check
+        CHECK (media_type IN ('movie', 'tv'));
+
+      ALTER TABLE ratings
+        DROP CONSTRAINT IF EXISTS ratings_user_id_tmdb_id_key;
+
+      ALTER TABLE ratings
+        DROP CONSTRAINT IF EXISTS ratings_user_id_tmdb_id_media_type_key;
+
+      ALTER TABLE ratings
+        ADD CONSTRAINT ratings_user_id_tmdb_id_media_type_key
+        UNIQUE (user_id, tmdb_id, media_type);
+
+      ALTER TABLE comments
+        ADD COLUMN IF NOT EXISTS media_type VARCHAR(20);
+
+      UPDATE comments
+      SET media_type = 'movie'
+      WHERE media_type IS NULL;
+
+      ALTER TABLE comments
+        ALTER COLUMN media_type SET NOT NULL;
+
+      ALTER TABLE comments
+        DROP CONSTRAINT IF EXISTS comments_media_type_check;
+
+      ALTER TABLE comments
+        ADD CONSTRAINT comments_media_type_check
+        CHECK (media_type IN ('movie', 'tv'));
+  `);
+}
+
 module.exports = pool;
+module.exports.ensureListItemsSchema = ensureListItemsSchema;

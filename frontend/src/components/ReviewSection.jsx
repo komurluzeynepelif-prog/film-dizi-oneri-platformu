@@ -18,7 +18,8 @@ function formatReviewDate(value) {
 }
 
 export default function ReviewSection({
-  mediaId,
+  mediaKey,
+  userId,
   authenticated = false,
   onRequireAuth,
 }) {
@@ -28,7 +29,7 @@ export default function ReviewSection({
     }
 
     try {
-      return { reviews: readReviews(mediaId), error: '', storageReady: true };
+      return { reviews: readReviews(userId, mediaKey), error: '', storageReady: true };
     } catch {
       return {
         reviews: [],
@@ -60,7 +61,7 @@ export default function ReviewSection({
     const updatedReviews = [...reviews, review];
 
     try {
-      writeReviews(mediaId, updatedReviews);
+      writeReviews(userId, mediaKey, updatedReviews);
       setReviews(updatedReviews);
       setText('');
       setError('');
@@ -77,7 +78,7 @@ export default function ReviewSection({
     }
 
     try {
-      setReviews(deleteReview(mediaId, reviewId));
+      setReviews(deleteReview(userId, mediaKey, reviewId));
       setError('');
     } catch {
       setError('Yorum silinemedi. Tarayıcı depolama alanını kontrol edip yeniden deneyin.');
